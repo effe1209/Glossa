@@ -223,6 +223,10 @@ final class StablePDFView: PDFView {
     var onCopyDocumentAsMarkdown: (() -> Void)?
     var onToggleBookmark: (() -> Void)?
     var onRequestFocus: (() -> Void)?
+
+    /// Whether the context menu offers the document actions (bookmark, copy as Markdown). A
+    /// view of generated output turns them off.
+    var showsDocumentActions = true
     /// A text selection was just completed by releasing the mouse.
     var onSelectionFinished: (() -> Void)?
     /// Esc: drop whatever tool or selection is active. True if it did.

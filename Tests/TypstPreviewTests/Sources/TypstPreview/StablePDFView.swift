@@ -1,0 +1,1 @@
+../../../../Glossa/Views/StablePDFView.swift

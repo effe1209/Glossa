@@ -1,0 +1,1 @@
+../../../../Glossa/Models/PDFPermissions.swift

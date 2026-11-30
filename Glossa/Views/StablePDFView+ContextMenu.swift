@@ -303,6 +303,8 @@ extension StablePDFView {
     }
 
     private func appendPageMenuItems(to menu: NSMenu) {
+        // A view of generated output (a Typst preview) has no bookmarks or notes to offer.
+        guard showsDocumentActions else { return }
         let allowsCopying = PDFPermissions(document).copy
         let bookmarkShortcut = ShortcutModel.current(for: "bookmark")
         let bookmarkItem = NSMenuItem(
