@@ -78,6 +78,11 @@ final class TypstContentPropertyTests: XCTestCase {
         XCTAssertTrue(content.canSaveAs)
         XCTAssertNil(content.restoreBookmark)
         XCTAssertFalse(content.hasPendingWrites)
+        XCTAssertEqual(content.preview.state, .empty)
+    }
+
+    func testEachContentHasItsOwnPreview() {
+        XCTAssertFalse(TypstContent().preview === TypstContent().preview)
     }
 
     func testAnUntitledBufferWithTextIsRealContentAndIsNotReplacedSilently() {

@@ -11,6 +11,8 @@ import AppKit
 import PDFKit
 import SwiftUI
 
+extension StablePDFView: TypstPreviewSurface {}
+
 struct TypstPreviewView: NSViewRepresentable {
     let coordinator: TypstPreviewCoordinator
 

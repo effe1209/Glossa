@@ -1,0 +1,62 @@
+//
+//  TypstTabView.swift
+//  Glossa
+//
+//  A Typst tab: the source on the left, the preview on the right, a draggable divider between
+//  them. The share the source takes is the tab's own (`TabUIState.typstSourceFraction`).
+//
+
+import AppKit
+import SwiftUI
+
+struct TypstTabView: View {
+    let tabID: UUID
+    let content: TypstContent
+    let tabManager: TabManager
+
+    /// Source font size until Typst has its own setting.
+    private static let sourceFontSize: CGFloat = 14
+
+    @State private var settingsManager = SettingsManager.shared
+
+    private var fraction: CGFloat { tabManager.typstSourceFraction(for: tabID) }
+
+    /// Clearance for the floating tab bar and toolbar the tab sits beneath.
+    private var topInset: CGFloat { TopChromeView.height(toolbarScale: settingsManager.toolbarScale) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let total = proxy.size.width
+            let sourceWidth = (total * fraction).rounded()
+            ZStack(alignment: .leading) {
+                Color(nsColor: .textBackgroundColor).ignoresSafeArea()
+                HStack(spacing: 0) {
+                    // Tied to the content, so a different document gets a fresh editor.
+                    TypstSourceEditor(
+                        buffer: content.buffer,
+                        text: content.buffer.text,
+                        fontSize: Self.sourceFontSize,
+                        topInset: topInset,
+                        appearanceName: nil,
+                        reveal: SourceLineReveal(line: 0, token: 0)
+                    )
+                    .id(ObjectIdentifier(content))
+                    .frame(width: sourceWidth)
+                    Divider()
+                    TypstPreviewView(coordinator: content.preview)
+                        .padding(.top, topInset)
+                        .frame(maxWidth: .infinity)
+                }
+                SplitDividerHandle(
+                    totalWidth: total,
+                    fraction: fraction,
+                    onChange: { tabManager.setTypstSourceFraction($0, for: tabID) },
+                    onReset: { tabManager.setTypstSourceFraction(0.5, for: tabID) }
+                )
+                .frame(width: SplitDividerHandle.hitWidth)
+                .offset(x: sourceWidth - SplitDividerHandle.hitWidth / 2)
+                .padding(.top, topInset)
+            }
+        }
+    }
+}

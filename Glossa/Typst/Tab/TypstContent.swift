@@ -25,6 +25,9 @@ import os.log
 @Observable
 final class TypstContent {
     let buffer: TypstBuffer
+    /// The preview's last valid document and the view showing it. Lives with the content, so a view
+    /// that is torn down and rebuilt finds it again.
+    let preview = TypstPreviewCoordinator()
 
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.

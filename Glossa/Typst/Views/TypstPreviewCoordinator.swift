@@ -14,6 +14,16 @@ import AppKit
 import Observation
 import PDFKit
 
+/// What the coordinator needs of the view showing the PDF. `StablePDFView` is the one conformer in the
+/// app; the protocol keeps the coordinator free of the PDF view's dependencies.
+@MainActor
+protocol TypstPreviewSurface: AnyObject {
+    var document: PDFDocument? { get set }
+    var displayBox: PDFDisplayBox { get }
+    var readerDestination: PDFDestination? { get }
+    func land(on destination: PDFDestination)
+}
+
 @MainActor
 @Observable
 final class TypstPreviewCoordinator {
@@ -38,7 +48,7 @@ final class TypstPreviewCoordinator {
 
     /// The newest generation any result has carried; older results are dropped.
     @ObservationIgnored private var newestGeneration = Int.min
-    @ObservationIgnored private weak var pdfView: StablePDFView?
+    @ObservationIgnored private weak var pdfView: (any TypstPreviewSurface)?
 
     // MARK: Results
 
@@ -73,19 +83,19 @@ final class TypstPreviewCoordinator {
     // MARK: The view
 
     /// Starts showing in `view`: the last valid document at once, if there is one.
-    func attach(_ view: StablePDFView) {
+    func attach(_ view: any TypstPreviewSurface) {
         pdfView = view
         if let document, view.document !== document { view.document = document }
     }
 
-    func detach(_ view: StablePDFView) {
+    func detach(_ view: any TypstPreviewSurface) {
         if pdfView === view { pdfView = nil }
     }
 
     /// Swaps the document and puts the reader back where they were: the same page, clamped to the
     /// new page count, at the same point. A page that no longer exists lands on the top of the last
     /// one.
-    private static func replace(in view: StablePDFView, with new: PDFDocument) {
+    private static func replace(in view: any TypstPreviewSurface, with new: PDFDocument) {
         guard view.document !== new else { return }
         var anchor: (index: Int, point: CGPoint)?
         if let destination = view.readerDestination, let page = destination.page, let old = view.document {

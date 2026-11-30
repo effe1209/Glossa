@@ -421,6 +421,14 @@ final class TabManager {
         sessions[tabID]?.uiState.markdownSplitView = value
     }
 
+    func typstSourceFraction(for tabID: UUID) -> CGFloat {
+        sessions[tabID]?.uiState.typstSourceFraction ?? 0.5
+    }
+
+    func setTypstSourceFraction(_ value: CGFloat, for tabID: UUID) {
+        sessions[tabID]?.uiState.typstSourceFraction = min(0.8, max(0.2, value))
+    }
+
     /// The active Markdown tab's split view (false for any other content).
     var markdownSplitView: Bool {
         get {
