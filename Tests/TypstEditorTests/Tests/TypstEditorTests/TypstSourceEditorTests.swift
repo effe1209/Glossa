@@ -198,4 +198,24 @@ final class TypstSourceEditorTests: XCTestCase {
         rig.refresh(selection: TypstSelectionRequest(range: nil, token: 1))
         XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 2, length: 1))
     }
+
+    // MARK: Top inset
+
+    func testTheFirstLineStartsBelowTheTopInsetNotUnderIt() {
+        let rig = Rig(text: "first\nsecond\n")
+        rig.controller.update(rig.scrollView, text: rig.buffer.text, fontSize: 14, topInset: 60,
+                              appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
+        rig.scrollView.layoutSubtreeIfNeeded()
+        XCTAssertEqual(rig.scrollView.contentView.bounds.origin.y, -60, accuracy: 0.5,
+                       "the view rests with its top at the top of the text, below the inset")
+    }
+
+    func testChangingTheInsetKeepsTheViewAtTheTop() {
+        let rig = Rig(text: "first\nsecond\n")
+        rig.controller.update(rig.scrollView, text: rig.buffer.text, fontSize: 14, topInset: 60,
+                              appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
+        rig.controller.update(rig.scrollView, text: rig.buffer.text, fontSize: 14, topInset: 90,
+                              appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
+        XCTAssertEqual(rig.scrollView.contentView.bounds.origin.y, -90, accuracy: 0.5)
+    }
 }

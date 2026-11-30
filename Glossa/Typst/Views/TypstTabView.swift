@@ -33,6 +33,7 @@ struct TypstTabView: View {
                 selection = TypstSelectionRequest(range: range, token: selection.token + 1)
             }
         }
+        .task { content.beginCompiling() }
     }
 
     private var layout: TypstTabLayout { tabManager.typstLayout(for: tabID) }

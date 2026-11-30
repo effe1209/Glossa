@@ -44,6 +44,8 @@ final class TypstBuffer {
     private(set) var url: URL?
     /// The current text, `\n`-normalized.
     private(set) var text: String
+    /// Called with the new text after every change `replaceText` makes.
+    @ObservationIgnored var onTextChange: ((String) -> Void)?
     private(set) var fidelity: TextFileFidelity
     /// The file's modification date when this buffer last read or wrote it (the reference for
     /// noticing an outside change); nil for an untitled buffer.
@@ -111,7 +113,9 @@ final class TypstBuffer {
     /// Replaces the text (from the editor). Stray `\r` are folded to `\n`, the form the buffer keeps.
     func replaceText(_ newText: String) {
         let normalized = Self.normalized(newText)
-        if normalized != text { text = normalized }
+        guard normalized != text else { return }
+        text = normalized
+        onTextChange?(normalized)
     }
 
     private static func normalized(_ text: String) -> String {

@@ -13,6 +13,27 @@ import SwiftUI
 
 extension StablePDFView: TypstPreviewSurface {}
 
+/// Holds the PDF host and keeps it to its own frame. The host is opaque and paints its whole area; on its
+/// own, beside the editor, it left the editor undrawn.
+final class TypstPreviewContainer: NSView {
+    let host: PDFViewHost
+
+    init(host: PDFViewHost) {
+        self.host = host
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        addSubview(host)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        if host.frame != bounds { host.frame = bounds }
+    }
+}
+
 struct TypstPreviewView: NSViewRepresentable {
     let coordinator: TypstPreviewCoordinator
 
@@ -24,7 +45,7 @@ struct TypstPreviewView: NSViewRepresentable {
 
     func makeCoordinator() -> Handle { Handle(coordinator) }
 
-    func makeNSView(context: Context) -> PDFViewHost {
+    func makeNSView(context: Context) -> TypstPreviewContainer {
         let pdfView = StablePDFView()
         pdfView.wantsLayer = true
         pdfView.layer?.isOpaque = true
@@ -33,19 +54,20 @@ struct TypstPreviewView: NSViewRepresentable {
         pdfView.displaysPageBreaks = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
-        // Fits the width until the reader zooms; the zoom controls come with the toolbar.
-        pdfView.autoScales = true
         pdfView.minScaleFactor = DesignTokens.pdfMinScale
         pdfView.maxScaleFactor = DesignTokens.pdfMaxScale
+        // Fits the width until the reader zooms; the zoom controls come with the toolbar. Set after the
+        // scale limits, which switch it off.
+        pdfView.autoScales = true
         pdfView.interpolationQuality = .high
         pdfView.showsDocumentActions = false
         coordinator.attach(pdfView)
-        return PDFViewHost(pdfView: pdfView)
+        return TypstPreviewContainer(host: PDFViewHost(pdfView: pdfView))
     }
 
-    func updateNSView(_ host: PDFViewHost, context: Context) {}
+    func updateNSView(_ container: TypstPreviewContainer, context: Context) {}
 
-    static func dismantleNSView(_ host: PDFViewHost, coordinator: Handle) {
-        coordinator.model.detach(host.pdfView)
+    static func dismantleNSView(_ container: TypstPreviewContainer, coordinator: Handle) {
+        coordinator.model.detach(container.host.pdfView)
     }
 }

@@ -1,0 +1,245 @@
+//
+//  TypstCompilationDriver.swift
+//  Glossa
+//
+//  Connects one Typst tab to the compiler: its text goes in as an overlay, `TypstCompileService`
+//  decides when to compile, and each result goes to the preview and the diagnostics. Nothing is created
+//  until the first request (the engine reads every font once, so it is made off the main thread, once
+//  for the app).
+//
+//  Text and requests travel one stream, in the order they happened, so a Save is never compiled against
+//  text older than what was typed before it.
+//
+
+import Foundation
+import os.log
+import TypstCore
+
+/// Where a project lives: its folder, and the main file inside it.
+struct TypstProjectLocation: Equatable, Sendable {
+    var root: URL
+    var main: String
+}
+
+/// The one `TypstEngine` of the app. Creating it reads every font file, so it happens once, off the
+/// main thread, on the first compile.
+actor TypstEngineProvider {
+    static let shared = TypstEngineProvider()
+    private var task: Task<TypstEngine, Error>?
+
+    func engine() async throws -> TypstEngine {
+        if task == nil { task = Task.detached(priority: .userInitiated) { try TypstEngine() } }
+        do { return try await task!.value } catch { task = nil; throw error }
+    }
+}
+
+@MainActor
+final class TypstCompilationDriver {
+    typealias CompilerFactory = @Sendable (TypstProjectLocation) async throws -> any TypstCompiling
+
+    /// The compiler the app uses: the shared engine's world over the project folder.
+    nonisolated static let defaultCompilerFactory: CompilerFactory = { location in
+        let engine = try await TypstEngineProvider.shared.engine()
+        return try engine.makeWorld(root: location.root, main: location.main)
+    }
+
+    private enum Command {
+        case text(String)
+        case request(TypstCompileReason)
+    }
+
+    private let buffer: TypstBuffer
+    private let preview: TypstPreviewCoordinator
+    private let diagnostics: TypstDiagnosticsStore
+    private let makeCompiler: CompilerFactory
+    private let config: TypstCompileServiceConfig
+    private let setCompiling: (Bool) -> Void
+    private let logger = Logger(subsystem: "com.pageflow", category: "TypstCompilation")
+
+    private var commands: AsyncStream<Command>.Continuation?
+    private var runTasks: [Task<Void, Never>] = []
+    private var service: TypstCompileService?
+    private var scratch: URL?
+    /// Grows with every start, so a start that was overtaken (stop, restart) does nothing.
+    private var epoch = 0
+    private var generationFallback = 0
+
+    /// Whether compiling has begun for this tab.
+    private(set) var hasStarted = false
+    /// True after `stop()`: the tab is gone, nothing starts again.
+    private var isStopped = false
+    /// Why the compiler could not be made, when it could not.
+    private(set) var failure: String?
+
+    init(buffer: TypstBuffer, preview: TypstPreviewCoordinator, diagnostics: TypstDiagnosticsStore,
+         makeCompiler: @escaping CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
+         config: TypstCompileServiceConfig = TypstCompileServiceConfig(),
+         setCompiling: @escaping (Bool) -> Void) {
+        self.buffer = buffer
+        self.preview = preview
+        self.diagnostics = diagnostics
+        self.makeCompiler = makeCompiler
+        self.config = config
+        self.setCompiling = setCompiling
+    }
+
+    // MARK: Requests
+
+    /// Asks for a compilation, starting the compiler the first time.
+    func request(_ reason: TypstCompileReason) {
+        guard !isStopped else { return }
+        // A compiler that could not be made is tried again on the next request.
+        if !hasStarted || failure != nil {
+            start(firstRequest: reason)
+        } else {
+            commands?.yield(.request(reason))
+        }
+    }
+
+    /// The text changed. Does nothing before the first request: the start sends the text as it is then.
+    func textChanged(_ text: String) {
+        guard hasStarted else { return }
+        commands?.yield(.text(text))
+    }
+
+    /// The file was written: compile at once.
+    func documentSaved() {
+        guard hasStarted else { return }
+        commands?.yield(.request(.save))
+    }
+
+    /// The file moved (Save As): the project folder changed, so the compiler is made again.
+    func locationChanged() {
+        guard hasStarted else { return }
+        start(firstRequest: .save)
+    }
+
+    /// Ends compiling for good. A compilation already running finishes on its own and is discarded.
+    func stop() {
+        isStopped = true
+        stopRunning()
+        hasStarted = false
+        removeScratch()
+    }
+
+    // MARK: Starting
+
+    private var location: TypstProjectLocation {
+        if let url = buffer.url {
+            return TypstProjectLocation(root: url.deletingLastPathComponent(), main: url.lastPathComponent)
+        }
+        let folder = scratch ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent("glossa-typst-\(UUID().uuidString)", isDirectory: true)
+        if scratch == nil {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            scratch = folder
+        }
+        return TypstProjectLocation(root: folder, main: "untitled.typ")
+    }
+
+    private func start(firstRequest: TypstCompileReason = .manual) {
+        if hasStarted { stopRunning() }
+        hasStarted = true
+        failure = nil
+        epoch += 1
+        let mine = epoch
+        let (stream, continuation) = AsyncStream.makeStream(of: Command.self, bufferingPolicy: .unbounded)
+        commands = continuation
+        let place = location
+        if buffer.url != nil { removeScratch() }
+        let factory = makeCompiler
+        let config = config
+        let initialText = buffer.text
+
+        runTasks.append(Task { [weak self] in
+            self?.setCompiling(true)
+            let compiler: any TypstCompiling
+            do {
+                compiler = try await factory(place)
+            } catch {
+                guard let self, self.epoch == mine else { return }
+                self.fail(error)
+                return
+            }
+            guard let self, self.epoch == mine else { return }
+            let service = TypstCompileService(compiler: compiler, config: config)
+            self.service = service
+            self.runTasks.append(Task { [weak self] in await self?.consume(service.events, epoch: mine) })
+            try? await service.setOverlay(path: place.main, text: initialText)
+            self.runTasks.append(Task { [weak self] in
+                for await command in stream {
+                    guard let self, self.epoch == mine else { return }
+                    switch command {
+                    case .text(let text): try? await service.edit(path: place.main, text: text)
+                    case .request(let reason): await service.request(reason)
+                    }
+                }
+            })
+            continuation.yield(.request(firstRequest))
+        })
+    }
+
+    private func fail(_ error: Error) {
+        logger.error("Typst compiler unavailable: \(error.localizedDescription)")
+        failure = error.localizedDescription
+        setCompiling(false)
+        generationFallback += 1
+        preview.markFailed(errorCount: 0, generation: generationFallback)
+    }
+
+    // MARK: Results
+
+    private func consume(_ events: AsyncStream<TypstCompileEvent>, epoch mine: Int) async {
+        for await event in events {
+            guard epoch == mine else { return }
+            switch event {
+            case .started:
+                setCompiling(true)
+            case .slow:
+                break
+            case .finished(let result):
+                // A newer compilation is already on its way: its result will replace this one.
+                guard result.isLatest else { continue }
+                setCompiling(false)
+                await apply(result)
+            }
+        }
+    }
+
+    private func apply(_ result: TypstCompileResult) async {
+        guard let output = result.output else {
+            if let error = result.error { logger.error("Typst compile failed: \(error.localizedDescription)") }
+            preview.markFailed(errorCount: 0, generation: Int(clamping: result.generation))
+            return
+        }
+        diagnostics.update(with: output)
+        let generation = Int(clamping: output.generation)
+        if let pdf = output.pdf {
+            await preview.show(pdf: pdf, generation: generation)
+        } else {
+            let errors = output.diagnostics.filter { $0.severity == .error }.count
+            preview.markFailed(errorCount: errors, generation: generation)
+        }
+    }
+
+    // MARK: Stopping
+
+    private func stopRunning() {
+        epoch += 1
+        commands?.finish()
+        commands = nil
+        for task in runTasks { task.cancel() }
+        runTasks = []
+        if let service {
+            self.service = nil
+            Task.detached { await service.shutdownAndWait() }
+        }
+        setCompiling(false)
+    }
+
+    private func removeScratch() {
+        guard let folder = scratch else { return }
+        scratch = nil
+        try? FileManager.default.removeItem(at: folder)
+    }
+}

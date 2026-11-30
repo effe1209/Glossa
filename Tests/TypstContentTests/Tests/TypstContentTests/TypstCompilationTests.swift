@@ -1,0 +1,346 @@
+import Foundation
+import PDFKit
+import XCTest
+@testable import TypstContent
+@testable import TypstCore
+
+private func pdfData() -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let context = CGContext(consumer: CGDataConsumer(data: data as CFMutableData)!, mediaBox: &box, nil)!
+    context.beginPDFPage(nil); context.endPDFPage(); context.closePDF()
+    return data as Data
+}
+
+private func diagnostic(_ severity: TypstDiagnostic.Severity, _ message: String) -> TypstDiagnostic {
+    TypstDiagnostic(severity: severity, message: message, location: nil, hints: [], trace: [])
+}
+
+/// A compiler that records what it is given and answers with what the test says.
+private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _overlays: [(path: String, text: String)] = []
+    private var _compiles = 0
+    var delay: TimeInterval = 0
+    var pdf: Data? = pdfData()
+    var diagnostics: [TypstDiagnostic] = []
+
+    var overlays: [(path: String, text: String)] { lock.withLock { _overlays } }
+    var compiles: Int { lock.withLock { _compiles } }
+    var lastText: String? { overlays.last?.text }
+
+    func setMain(_ path: String) throws {}
+    func setOverlay(path: String, text: String) throws { lock.withLock { _overlays.append((path, text)) } }
+    func removeOverlay(path: String) throws {}
+    func invalidate(path: String) throws {}
+    func compile(generation: UInt64) throws -> TypstCompileOutput {
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        lock.withLock { _compiles += 1 }
+        return TypstCompileOutput(generation: generation, pdf: pdf, pageCount: pdf == nil ? 0 : 1,
+                                  diagnostics: diagnostics, duration: .zero)
+    }
+}
+
+/// Records the projects the driver asked a compiler for.
+private final class Factory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _locations: [TypstProjectLocation] = []
+    private var _failures: Int
+    let compiler = FakeCompiler()
+    init(failingFirst failures: Int = 0) { _failures = failures }
+    var locations: [TypstProjectLocation] { lock.withLock { _locations } }
+
+    var make: TypstCompilationDriver.CompilerFactory {
+        { [self] location in
+            let shouldFail: Bool = lock.withLock {
+                _locations.append(location)
+                if _failures > 0 { _failures -= 1; return true }
+                return false
+            }
+            if shouldFail { throw TypstError.invalidArgument("no compiler today") }
+            return compiler
+        }
+    }
+}
+
+private struct Sandbox {
+    let url: URL
+    init() throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("glossa-typstcomp-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+    func file(_ name: String, _ text: String) throws -> URL {
+        let target = url.appendingPathComponent(name)
+        try Data(text.utf8).write(to: target)
+        return target
+    }
+    func remove() { try? FileManager.default.removeItem(at: url) }
+}
+
+@MainActor
+private func waitUntil(timeout: TimeInterval = 20, _ condition: () -> Bool) async -> Bool {
+    let end = Date().addingTimeInterval(timeout)
+    while Date() < end {
+        if condition() { return true }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+    }
+    return condition()
+}
+
+@MainActor
+private func eventually(timeout: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line,
+                        _ condition: () -> Bool) async {
+    let reached = await waitUntil(timeout: timeout, condition)
+    XCTAssertTrue(reached, "timed out waiting", file: file, line: line)
+}
+
+/// A debounce long enough that only an immediate request compiles within a test.
+private let slowDebounce = TypstCompileServiceConfig(debounce: .seconds(60))
+private let fastDebounce = TypstCompileServiceConfig(debounce: .milliseconds(40))
+
+@MainActor
+final class TypstCompilationDriverTests: XCTestCase {
+    private var box: Sandbox!
+
+    override func setUpWithError() throws { box = try Sandbox() }
+    override func tearDown() async throws { box.remove() }
+
+    private func content(_ text: String = "= Hi\n", name: String = "doc.typ", factory: Factory,
+                         config: TypstCompileServiceConfig = slowDebounce) throws -> TypstContent {
+        let url = try box.file(name, text)
+        return TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: config)
+    }
+
+    func testNothingStartsUntilTheTabAsksForIt() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.buffer.replaceText("= Changed\n")
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertTrue(factory.locations.isEmpty)
+        XCTAssertFalse(content.compilation!.hasStarted)
+    }
+
+    func testBeginningStartsTheCompilerOnTheFilesFolderAndCompilesTheCurrentText() async throws {
+        let factory = Factory()
+        let content = try content("= Hi\n", factory: factory)
+        content.buffer.replaceText("= Typed first\n")
+        content.beginCompiling()
+        content.beginCompiling()   // once
+        let done = await waitUntil { factory.compiler.compiles >= 1 && !content.isCompiling }
+        XCTAssertTrue(done)
+        XCTAssertEqual(factory.locations, [TypstProjectLocation(root: box.url, main: "doc.typ")])
+        XCTAssertEqual(factory.compiler.overlays.first?.text, "= Typed first\n")
+        XCTAssertEqual(factory.compiler.overlays.first?.path, "doc.typ")
+        XCTAssertEqual(factory.compiler.compiles, 1)
+        content.cleanup()
+    }
+
+    func testAResultReachesThePreviewAndTheStatus() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { content.status == .upToDate }
+        XCTAssertEqual(content.preview.pageCount, 1)
+        content.cleanup()
+    }
+
+    func testAFailedDocumentShowsItsDiagnosticsAndKeepsTheLastPreview() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { content.status == .upToDate }
+
+        factory.compiler.pdf = nil
+        factory.compiler.diagnostics = [diagnostic(.error, "boom"), diagnostic(.warning, "hmm")]
+        content.compileNow()
+        await eventually { content.status == .failed(errorCount: 1) }
+        XCTAssertEqual(content.diagnostics.errorCount, 1)
+        XCTAssertEqual(content.diagnostics.warningCount, 1)
+        XCTAssertEqual(content.preview.pageCount, 1, "the last valid preview stays")
+        XCTAssertEqual(content.preview.state, .outdated(errorCount: 1))
+        content.cleanup()
+    }
+
+    func testIsCompilingIsTrueWhileItRuns() async throws {
+        let factory = Factory()
+        factory.compiler.delay = 0.4
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually(timeout: 5) { content.isCompiling }
+        XCTAssertEqual(content.status, .compiling)
+        await eventually { !content.isCompiling && content.status == .upToDate }
+        content.cleanup()
+    }
+
+    // MARK: Text and requests
+
+    func testAnEditReachesTheCompilerButWaitsForTheDebounce() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        content.buffer.replaceText("= One\n")
+        content.buffer.replaceText("= Two\n")
+        await eventually { factory.compiler.lastText == "= Two\n" }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(factory.compiler.compiles, 1, "an edit alone is held back by the debounce")
+        content.cleanup()
+    }
+
+    func testEditsCompileAfterTheDebounce() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory, config: fastDebounce)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        content.buffer.replaceText("= Edited\n")
+        await eventually { factory.compiler.compiles == 2 }
+        XCTAssertEqual(factory.compiler.lastText, "= Edited\n")
+        content.cleanup()
+    }
+
+    func testCompileNowUsesTheTextTypedJustBefore() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        content.buffer.replaceText("= Fresh\n")
+        content.compileNow()
+        await eventually { factory.compiler.compiles == 2 }
+        XCTAssertEqual(factory.compiler.lastText, "= Fresh\n")
+        content.cleanup()
+    }
+
+    func testSavingCompilesAtOnce() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        content.buffer.replaceText("= Saved\n")
+        XCTAssertTrue(content.saveSync())
+        await eventually { factory.compiler.compiles == 2 }
+        XCTAssertEqual(factory.compiler.lastText, "= Saved\n")
+        content.cleanup()
+    }
+
+    func testSavingACleanFileCompilesNothing() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        XCTAssertTrue(content.saveSync())
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(factory.compiler.compiles, 1)
+        content.cleanup()
+    }
+
+    func testSaveAsMovesTheProject() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        let other = try Sandbox(); defer { other.remove() }
+        content.buffer.replaceText("= Moved\n")
+        XCTAssertTrue(content.saveAsSync(to: other.url.appendingPathComponent("new.typ"), isSecurityScoped: false))
+        await eventually { factory.locations.count == 2 && factory.compiler.compiles == 2 }
+        XCTAssertEqual(factory.locations.last, TypstProjectLocation(root: other.url, main: "new.typ"))
+        XCTAssertEqual(factory.compiler.overlays.last?.path, "new.typ")
+        XCTAssertEqual(factory.compiler.overlays.last?.text, "= Moved\n")
+        content.cleanup()
+    }
+
+    // MARK: Failing and stopping
+
+    func testACompilerThatCannotBeMadeIsAFailureAndTheNextRequestRetries() async throws {
+        let factory = Factory(failingFirst: 1)
+        let content = try content(factory: factory)
+        content.beginCompiling()
+        await eventually { content.compilation?.failure != nil }
+        XCTAssertEqual(content.status, .failed(errorCount: 0))
+        XCTAssertEqual(content.preview.state, .failedWithoutPreview(errorCount: 0))
+        XCTAssertFalse(content.isCompiling)
+
+        content.compileNow()
+        await eventually { content.status == .upToDate }
+        XCTAssertNil(content.compilation?.failure)
+        XCTAssertEqual(factory.locations.count, 2)
+        content.cleanup()
+    }
+
+    func testCleanupStopsCompiling() async throws {
+        let factory = Factory()
+        let content = try content(factory: factory, config: fastDebounce)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        content.cleanup()
+        content.buffer.replaceText("= After\n")
+        content.compileNow()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(factory.compiler.compiles, 1)
+        XCTAssertFalse(content.isCompiling)
+    }
+
+    func testAnUntitledBufferCompilesInAScratchFolderThatCleanupRemoves() async throws {
+        let factory = Factory()
+        let content = TypstContent(makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.buffer.replaceText("= Draft\n")
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles == 1 }
+        let location = try XCTUnwrap(factory.locations.first)
+        XCTAssertEqual(location.main, "untitled.typ")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: location.root.path))
+        XCTAssertEqual(factory.compiler.overlays.first?.text, "= Draft\n")
+        content.cleanup()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: location.root.path))
+    }
+}
+
+/// The real compiler end to end: the engine, the world, the service and the results.
+@MainActor
+final class TypstRealCompilerTests: XCTestCase {
+    private var box: Sandbox!
+    override func setUpWithError() throws { box = try Sandbox() }
+    override func tearDown() async throws { box.remove() }
+
+    func testAValidDocumentBecomesAPreview() async throws {
+        let url = try box.file("main.typ", "= Hello\n\nA paragraph.\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url))
+        content.beginCompiling()
+        await eventually(timeout: 60) { content.status == .upToDate }
+        XCTAssertGreaterThanOrEqual(content.preview.pageCount, 1)
+        XCTAssertEqual(content.diagnostics.errorCount, 0)
+        content.cleanup()
+    }
+
+    func testAnErrorIsReportedWithItsLineAndTheNextFixClearsIt() async throws {
+        let url = try box.file("main.typ", "= Hello\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), compileConfig: fastDebounce)
+        content.beginCompiling()
+        await eventually(timeout: 60) { content.status == .upToDate }
+
+        content.buffer.replaceText("= Hello\n#unknownthing\n")
+        await eventually(timeout: 30) { content.diagnostics.errorCount >= 1 }
+        XCTAssertEqual(content.diagnostics.items.first?.line, 2)
+        XCTAssertEqual(content.preview.state, .outdated(errorCount: content.diagnostics.errorCount))
+
+        content.buffer.replaceText("= Hello again\n")
+        await eventually(timeout: 30) { content.status == .upToDate }
+        content.cleanup()
+    }
+
+    func testAFileNextToTheMainOneIsRead() async throws {
+        _ = try box.file("part.typ", "= From the part\n")
+        let url = try box.file("main.typ", "#include \"part.typ\"\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url))
+        content.beginCompiling()
+        await eventually(timeout: 60) { content.status == .upToDate }
+        content.cleanup()
+    }
+
+    func testAnUntitledBufferCompiles() async throws {
+        let content = TypstContent()
+        content.buffer.replaceText("= Untitled\n")
+        content.beginCompiling()
+        await eventually(timeout: 60) { content.status == .upToDate }
+        content.cleanup()
+    }
+}

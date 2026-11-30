@@ -31,11 +31,14 @@ final class TypstContent {
     /// The problems of the latest compilation. A single file: every diagnostic is read against the buffer.
     let diagnostics: TypstDiagnosticsStore
 
-    /// Whether a compilation is running. Set by whatever runs them.
+    /// Whether a compilation is running.
     var isCompiling = false
-    /// What "Compile now" does. Nil until a compiler is attached, which leaves the button off.
+    /// What "Compile now" does; nil leaves the button off.
     var compileHandler: (@MainActor () -> Void)?
     var canCompile: Bool { compileHandler != nil }
+
+    /// Runs the compiler for this tab. Made with the content, started by `beginCompiling()`.
+    @ObservationIgnored private(set) var compilation: TypstCompilationDriver?
 
     /// How the last compilation went, from what the tab holds.
     var status: TypstCompileStatus {
@@ -44,6 +47,12 @@ final class TypstContent {
     }
 
     func compileNow() { compileHandler?() }
+
+    /// Starts compiling for this tab (the first time; later calls do nothing). Called when its view appears.
+    func beginCompiling() {
+        guard let compilation, !compilation.hasStarted else { return }
+        compilation.request(.manual)
+    }
 
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.
@@ -55,11 +64,19 @@ final class TypstContent {
     @ObservationIgnored private let logger = Logger(subsystem: "com.pageflow", category: "TypstContent")
 
     /// A content for `buffer`, or for a new untitled one.
-    init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil) {
+    init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil,
+         makeCompiler: @escaping TypstCompilationDriver.CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
+         compileConfig: TypstCompileServiceConfig = TypstCompileServiceConfig()) {
         let buffer = buffer ?? TypstBuffer()
         self.buffer = buffer
         self.fileAccess = fileAccess
         diagnostics = TypstDiagnosticsStore { [weak buffer] _ in buffer?.text }
+        let driver = TypstCompilationDriver(buffer: buffer, preview: preview, diagnostics: diagnostics,
+                                            makeCompiler: makeCompiler, config: compileConfig,
+                                            setCompiling: { [weak self] in self?.isCompiling = $0 })
+        compilation = driver
+        compileHandler = { [weak driver] in driver?.request(.manual) }
+        buffer.onTextChange = { [weak driver] in driver?.textChanged($0) }
     }
 
     /// Opens `url`. When `isSecurityScoped`, the scope is held until `cleanup()`; if reading fails the
@@ -88,6 +105,7 @@ final class TypstContent {
     /// Releases the access to the file. The text stays readable; nothing more can be written to a
     /// scoped location after this.
     func cleanup() {
+        compilation?.stop()
         fileAccess = nil
     }
 }
@@ -125,6 +143,7 @@ extension TypstContent: TabDocument {
         guard buffer.isDirty else { return true }
         do {
             try buffer.save()
+            compilation?.documentSaved()
             return true
         } catch {
             logger.error("Typst save failed: \(error.localizedDescription)")
@@ -143,6 +162,7 @@ extension TypstContent: TabDocument {
             return false
         }
         fileAccess = access
+        compilation?.locationChanged()
         return true
     }
 
@@ -162,6 +182,7 @@ extension TypstContent: TabDocument {
         switch outcome {
         case .success(let result):
             buffer.didSave(result)
+            compilation?.documentSaved()
             return !buffer.isDirty
         case .failure(let error):
             logger.error("Typst quit save failed: \(error.localizedDescription)")

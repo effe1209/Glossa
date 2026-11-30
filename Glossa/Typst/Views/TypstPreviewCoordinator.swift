@@ -20,6 +20,7 @@ import PDFKit
 protocol TypstPreviewSurface: AnyObject {
     var document: PDFDocument? { get set }
     var displayBox: PDFDisplayBox { get }
+    var autoScales: Bool { get set }
     var readerDestination: PDFDestination? { get }
     func land(on destination: PDFDestination)
 }
@@ -102,7 +103,10 @@ final class TypstPreviewCoordinator {
             let index = old.index(for: page)
             if index != NSNotFound { anchor = (index, destination.point) }
         }
+        let isFirstDocument = view.document == nil
         view.document = new
+        // The first document fits the pane's width; after that the reader's zoom is theirs.
+        if isFirstDocument { view.autoScales = true }
         guard let anchor, let last = new.page(at: new.pageCount - 1) else { return }
         let index = min(anchor.index, new.pageCount - 1)
         guard let page = new.page(at: index) else { return }

@@ -205,6 +205,18 @@ final class TypstPreviewCoordinatorTests: XCTestCase {
         XCTAssertEqual(after.y, 600, accuracy: 25, "the top of the last page, not its bottom")
     }
 
+    func testTheFirstDocumentFitsTheWidthAndLaterOnesLeaveTheZoomAlone() async {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        XCTAssertFalse(surface.view.autoScales)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        XCTAssertTrue(surface.view.autoScales, "the first document fits the pane")
+        surface.view.autoScales = false   // the reader zoomed
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 2)
+        XCTAssertFalse(surface.view.autoScales, "a replacement does not take the zoom back")
+    }
+
     func testTheZoomSurvivesAReplacement() async {
         let coordinator = TypstPreviewCoordinator()
         let surface = Surface()

@@ -89,11 +89,11 @@ final class TypstCompileStatusTests: XCTestCase {
 
 @MainActor
 final class TypstContentCompileTests: XCTestCase {
-    func testWithoutACompilerTheContentCannotCompileAndSaysNotCompiled() {
+    func testAFreshContentCanCompileAndSaysNotCompiledUntilItDoes() {
         let content = TypstContent()
-        XCTAssertFalse(content.canCompile)
+        XCTAssertTrue(content.canCompile)
         XCTAssertEqual(content.status, .idle)
-        content.compileNow()   // harmless
+        XCTAssertFalse(content.compilation?.hasStarted ?? true)
     }
 
     func testCompileNowRunsTheHandler() {
