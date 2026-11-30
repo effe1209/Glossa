@@ -18,6 +18,7 @@ struct TypstTabView: View {
     private static let sourceFontSize: CGFloat = 14
 
     @State private var settingsManager = SettingsManager.shared
+    @State private var selection = TypstSelectionRequest(range: nil, token: 0)
 
     private var fraction: CGFloat { tabManager.typstSourceFraction(for: tabID) }
 
@@ -25,6 +26,16 @@ struct TypstTabView: View {
     private var topInset: CGFloat { TopChromeView.height(toolbarScale: settingsManager.toolbarScale) }
 
     var body: some View {
+        VStack(spacing: 0) {
+            panes
+            TypstDiagnosticsBar(store: content.diagnostics) { item in
+                guard let range = item.utf16Range else { return }
+                selection = TypstSelectionRequest(range: range, token: selection.token + 1)
+            }
+        }
+    }
+
+    private var panes: some View {
         GeometryReader { proxy in
             let total = proxy.size.width
             let sourceWidth = (total * fraction).rounded()
@@ -38,7 +49,8 @@ struct TypstTabView: View {
                         fontSize: Self.sourceFontSize,
                         topInset: topInset,
                         appearanceName: nil,
-                        reveal: SourceLineReveal(line: 0, token: 0)
+                        reveal: SourceLineReveal(line: 0, token: 0),
+                        selection: selection
                     )
                     .id(ObjectIdentifier(content))
                     .frame(width: sourceWidth)

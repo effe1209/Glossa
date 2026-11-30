@@ -20,9 +20,10 @@ final class TypstSourceEditorTests: XCTestCase {
             refresh()
         }
 
-        func refresh(reveal: SourceLineReveal = SourceLineReveal(line: 0, token: 0)) {
+        func refresh(reveal: SourceLineReveal = SourceLineReveal(line: 0, token: 0),
+                     selection: TypstSelectionRequest = TypstSelectionRequest(range: nil, token: 0)) {
             controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0,
-                              appearanceName: nil, reveal: reveal)
+                              appearanceName: nil, reveal: reveal, selection: selection)
         }
     }
 
@@ -155,5 +156,46 @@ final class TypstSourceEditorTests: XCTestCase {
         rig.refresh(reveal: SourceLineReveal(line: 0, token: 1))
         XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 0, length: 0))
         XCTAssertEqual(rig.scrollView.contentView.bounds.origin.y, 0, accuracy: 0.5)
+    }
+
+    // MARK: Selecting a range
+
+    func testASelectionRequestSelectsTheRangeAndScrollsToIt() {
+        let rig = Rig(text: longText)
+        let range = (longText as NSString).range(of: "line 150")
+        rig.refresh(selection: TypstSelectionRequest(range: range.location..<NSMaxRange(range), token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), range)
+        XCTAssertGreaterThan(rig.scrollView.contentView.bounds.origin.y, 100)
+    }
+
+    func testARangePastTheEndIsClamped() {
+        let rig = Rig(text: "abcdef")
+        rig.refresh(selection: TypstSelectionRequest(range: 4..<99, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 4, length: 2))
+        rig.refresh(selection: TypstSelectionRequest(range: 50..<60, token: 2))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 6, length: 0))
+    }
+
+    func testAnEmptyRangePutsTheCursorThere() {
+        let rig = Rig(text: "abcdef")
+        rig.refresh(selection: TypstSelectionRequest(range: 3..<3, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 3, length: 0))
+    }
+
+    func testASelectionRequestIsNotRepeatedWithTheSameToken() {
+        let rig = Rig(text: "abcdef")
+        rig.refresh(selection: TypstSelectionRequest(range: 1..<3, token: 1))
+        rig.textView.setSelectedRange(NSRange(location: 5, length: 0))
+        rig.refresh(selection: TypstSelectionRequest(range: 1..<3, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 5, length: 0))
+        rig.refresh(selection: TypstSelectionRequest(range: 1..<3, token: 2))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 1, length: 2))
+    }
+
+    func testARequestWithoutARangeChangesNothing() {
+        let rig = Rig(text: "abcdef")
+        rig.textView.setSelectedRange(NSRange(location: 2, length: 1))
+        rig.refresh(selection: TypstSelectionRequest(range: nil, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 2, length: 1))
     }
 }

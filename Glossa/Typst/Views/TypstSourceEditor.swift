@@ -14,12 +14,19 @@
 import AppKit
 import SwiftUI
 
+/// A request to select a range of the source (UTF-16 units); a new `token` asks again for the same one.
+struct TypstSelectionRequest: Equatable {
+    var range: Range<Int>?
+    var token: Int
+}
+
 /// The AppKit half of the editor, kept free of SwiftUI so it can be driven in tests.
 @MainActor
 final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     let buffer: TypstBuffer
     private(set) weak var textView: NSTextView?
     private var lastRevealToken = 0
+    private var lastSelectionToken = 0
     private let undoObservers = ObserverBag()
 
     init(buffer: TypstBuffer) {
@@ -65,7 +72,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
 
     /// Brings the view up to date with the buffer and the chrome around it.
     func update(_ scrollView: NSScrollView, text: String, fontSize: CGFloat, topInset: CGFloat,
-                appearanceName: NSAppearance.Name?, reveal: SourceLineReveal) {
+                appearanceName: NSAppearance.Name?, reveal: SourceLineReveal,
+                selection: TypstSelectionRequest = TypstSelectionRequest(range: nil, token: 0)) {
         guard let textView else { return }
         scrollView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
         scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
@@ -80,6 +88,10 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         if reveal.token != lastRevealToken {
             lastRevealToken = reveal.token
             self.reveal(line: reveal.line, in: scrollView)
+        }
+        if selection.token != lastSelectionToken {
+            lastSelectionToken = selection.token
+            if let range = selection.range { select(range, in: scrollView) }
         }
     }
 
@@ -111,6 +123,25 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             ? NSRange(location: 0, length: 0)
             : string.lineRange(for: NSRange(location: location, length: 0))
         textView.setSelectedRange(NSRange(location: range.location, length: 0))
+        center(range, in: scrollView)
+        if range.length > 0 { textView.showFindIndicator(for: range) }
+    }
+
+    /// Selects `range` (UTF-16 units, clamped to the text), centres it and flashes it. An empty range
+    /// puts the cursor there.
+    func select(_ range: Range<Int>, in scrollView: NSScrollView) {
+        guard let textView else { return }
+        let length = (textView.string as NSString).length
+        let start = min(max(0, range.lowerBound), length)
+        let end = min(max(start, range.upperBound), length)
+        let target = NSRange(location: start, length: end - start)
+        textView.setSelectedRange(target)
+        center(target, in: scrollView)
+        if target.length > 0 { textView.showFindIndicator(for: target) }
+    }
+
+    private func center(_ range: NSRange, in scrollView: NSScrollView) {
+        guard let textView else { return }
         if let midY = lineMidY(of: range, in: textView) {
             let visible = scrollView.contentView.bounds.height
             let y = max(0, midY + textView.textContainerInset.height - visible / 2)
@@ -119,7 +150,6 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         } else {
             textView.scrollRangeToVisible(range)
         }
-        if range.length > 0 { textView.showFindIndicator(for: range) }
     }
 
     /// The vertical middle of a line's layout, read through TextKit 2 so the view stays on it.
@@ -148,6 +178,7 @@ struct TypstSourceEditor: NSViewRepresentable {
     let topInset: CGFloat
     let appearanceName: NSAppearance.Name?
     let reveal: SourceLineReveal
+    var selection = TypstSelectionRequest(range: nil, token: 0)
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
@@ -155,6 +186,6 @@ struct TypstSourceEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.update(scrollView, text: text, fontSize: fontSize, topInset: topInset,
-                                   appearanceName: appearanceName, reveal: reveal)
+                                   appearanceName: appearanceName, reveal: reveal, selection: selection)
     }
 }

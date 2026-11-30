@@ -28,6 +28,8 @@ final class TypstContent {
     /// The preview's last valid document and the view showing it. Lives with the content, so a view
     /// that is torn down and rebuilt finds it again.
     let preview = TypstPreviewCoordinator()
+    /// The problems of the latest compilation. A single file: every diagnostic is read against the buffer.
+    let diagnostics: TypstDiagnosticsStore
 
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.
@@ -40,8 +42,10 @@ final class TypstContent {
 
     /// A content for `buffer`, or for a new untitled one.
     init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil) {
-        self.buffer = buffer ?? TypstBuffer()
+        let buffer = buffer ?? TypstBuffer()
+        self.buffer = buffer
         self.fileAccess = fileAccess
+        diagnostics = TypstDiagnosticsStore { [weak buffer] _ in buffer?.text }
     }
 
     /// Opens `url`. When `isSecurityScoped`, the scope is held until `cleanup()`; if reading fails the
