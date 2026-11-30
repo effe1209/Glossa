@@ -46,12 +46,23 @@ final class DocumentKindTests: XCTestCase {
     }
 
     /// The open gate and the classifier must never drift: a URL is openable exactly
-    /// when it has a kind.
+    /// when it has a kind, with one deliberate, temporary exception. The gate has
+    /// accepted Typst sources since T3.1 while `DocumentKind` has no `.typst` until
+    /// T3.6 adds it; when it does, delete `typstIsGatedBeforeItIsClassified` and the
+    /// exception below, and this test goes back to a plain equality.
     func testClassificationAgreesWithTheOpenGate() {
-        let extensions = ["pdf", "PDF", "md", "markdown", "MD", "epub", "EPUB", "typ", "txt", "", "png", "html", "mdx"]
+        let typstIsGatedBeforeItIsClassified = true
+        let extensions = ["pdf", "PDF", "md", "markdown", "MD", "epub", "EPUB", "typ", "TYP", "txt", "", "png", "html", "mdx"]
         for ext in extensions {
             let url = URL(fileURLWithPath: ext.isEmpty ? "/tmp/file" : "/tmp/file.\(ext)")
-            XCTAssertEqual(DocumentKind(url: url) != nil, url.glossaIsOpenableDocument, ".\(ext)")
+            let classified = DocumentKind(url: url) != nil || (typstIsGatedBeforeItIsClassified && url.glossaIsTypst)
+            XCTAssertEqual(classified, url.glossaIsOpenableDocument, ".\(ext)")
         }
+        // The exception covers Typst and nothing else: with it off, only `.typ` disagrees.
+        let disagreeing = extensions.filter { ext in
+            let url = URL(fileURLWithPath: ext.isEmpty ? "/tmp/file" : "/tmp/file.\(ext)")
+            return (DocumentKind(url: url) != nil) != url.glossaIsOpenableDocument
+        }
+        XCTAssertEqual(Set(disagreeing.map { $0.lowercased() }), ["typ"])
     }
 }

@@ -45,13 +45,22 @@ extension URL {
         pathExtension.lowercased() == "epub"
     }
 
-    /// The file extensions PageFlow opens as a document tab today: PDF plus the
-    /// Markdown family. The single authority the OPEN gates (`onOpenURL`,
+    /// The file extensions Glossa treats as a Typst source. Like the Markdown set, the
+    /// one place the Typst classification starts from.
+    static let glossaTypstExtensions = ["typ"]
+
+    /// Whether this URL names a Typst source by extension.
+    var glossaIsTypst: Bool {
+        URL.glossaTypstExtensions.contains(pathExtension.lowercased())
+    }
+
+    /// The file extensions Glossa opens as a document tab: PDF, the Markdown family,
+    /// EPUB and Typst. The single authority the OPEN gates (`onOpenURL`,
     /// `application(open:)`, pending-URL enqueue, Recent Files) filter on, so the
     /// set never drifts between entry points. NOT a substitute for the strict
     /// per-engine load firewalls — `PDFManager.loadDocument` stays PDF-only and a
     /// `.md` is still routed exclusively through `MarkdownDocumentManager`.
     var glossaIsOpenableDocument: Bool {
-        pathExtension.lowercased() == "pdf" || glossaIsMarkdown || glossaIsEPUB
+        pathExtension.lowercased() == "pdf" || glossaIsMarkdown || glossaIsEPUB || glossaIsTypst
     }
 }
