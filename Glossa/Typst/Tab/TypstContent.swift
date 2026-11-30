@@ -1,0 +1,162 @@
+//
+//  TypstContent.swift
+//  Glossa
+//
+//  The Typst tab's content backend, for a single `.typ` file: it owns the file's `TypstBuffer` and
+//  the access to the file, and answers the `TabDocument` contract the session and the close/quit
+//  lifecycle route through (dirty, Save/Save As, the quit-time save, restore bookmark, teardown).
+//
+//  Nothing here is wired to a tab yet: `TabContent` has no `.typst` case until the exhaustive
+//  switches get one. The compile service, diagnostics store, preview and editor attach to this class
+//  in later steps.
+//
+//  Saving: this content never asks the user anything. A file that was read with damaged UTF-8 would
+//  be written with each bad byte as U+FFFD, so every save path here refuses until the host has asked
+//  and called `confirmOverwriteOfDamagedBytes()`. The encoding-downgrade note ("saved as UTF-8") is
+//  likewise the host's to show: `buffer.encodingWasDowngraded` says when.
+//
+
+import Foundation
+import AppKit
+import Observation
+import os.log
+
+@MainActor
+@Observable
+final class TypstContent {
+    let buffer: TypstBuffer
+
+    /// The access to the file (a security scope, when the open was scoped). Held for as long as the
+    /// content lives, released by `cleanup()`.
+    @ObservationIgnored private(set) var fileAccess: MarkdownFileAccess?
+
+    /// Set by the host after the user agreed to overwrite a file that had damaged UTF-8 bytes.
+    @ObservationIgnored private var overwriteOfDamagedBytesConfirmed = false
+
+    @ObservationIgnored private let logger = Logger(subsystem: "com.pageflow", category: "TypstContent")
+
+    /// A content for `buffer`, or for a new untitled one.
+    init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil) {
+        self.buffer = buffer ?? TypstBuffer()
+        self.fileAccess = fileAccess
+    }
+
+    /// Opens `url`. When `isSecurityScoped`, the scope is held until `cleanup()`; if reading fails the
+    /// scope is released again.
+    convenience init(contentsOf url: URL, isSecurityScoped: Bool = false) throws {
+        let access = MarkdownFileAccess(url: url, requestSecurityScope: isSecurityScoped)
+        self.init(buffer: try TypstBuffer(contentsOf: url), fileAccess: access)
+    }
+
+    // MARK: Saving rules
+
+    /// A file read with damaged UTF-8 and not yet confirmed for overwrite: writing now would replace
+    /// the bad bytes with U+FFFD without the user knowing.
+    var isAwaitingOverwriteConfirmation: Bool {
+        buffer.needsOverwriteConfirmation && !overwriteOfDamagedBytesConfirmed
+    }
+
+    /// The user agreed to overwrite the damaged bytes; saves may now write.
+    func confirmOverwriteOfDamagedBytes() { overwriteOfDamagedBytesConfirmed = true }
+
+    /// Whether a write to the file's own location may happen now.
+    private var canWriteInPlace: Bool { buffer.url != nil && !isAwaitingOverwriteConfirmation }
+
+    // MARK: Teardown
+
+    /// Releases the access to the file. The text stays readable; nothing more can be written to a
+    /// scoped location after this.
+    func cleanup() {
+        fileAccess = nil
+    }
+}
+
+// MARK: - TabDocument
+
+extension TypstContent: TabDocument {
+    var undoManager: UndoManager { buffer.undo.manager }
+    var undoAvailability: UndoAvailability { buffer.undo.availability }
+
+    var restoreBookmark: Data? { fileAccess?.securityScopedBookmark }
+
+    var hasContent: Bool { buffer.url != nil || !buffer.text.isEmpty }
+
+    /// True only for an untouched placeholder: no file and no edits. A file-backed tab is never reused
+    /// silently, clean or not.
+    var canReplaceWithoutPrompt: Bool { buffer.url == nil && !buffer.isDirty }
+
+    var canSave: Bool { true }
+    var canSaveAs: Bool { true }
+
+    var isDirty: Bool { buffer.isDirty }
+
+    /// The file name without its extension, as Markdown shows it in prompts.
+    var documentTitle: String { buffer.url?.deletingPathExtension().lastPathComponent ?? "Untitled" }
+
+    var needsSaveAs: Bool { buffer.needsSaveAs }
+
+    /// Saves to the file's own location. True when the file is up to date afterwards (a clean buffer
+    /// writes nothing); false for an untitled buffer, a file still awaiting the overwrite
+    /// confirmation, or a failed write.
+    @discardableResult
+    func saveSync() -> Bool {
+        guard canWriteInPlace else { return false }
+        guard buffer.isDirty else { return true }
+        do {
+            try buffer.save()
+            return true
+        } catch {
+            logger.error("Typst save failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    func saveAsSync(to url: URL, isSecurityScoped: Bool) -> Bool {
+        guard !isAwaitingOverwriteConfirmation else { return false }
+        // The new location's scope is taken before writing and kept only if the write worked.
+        let access = MarkdownFileAccess(url: url, requestSecurityScope: isSecurityScoped)
+        do {
+            try buffer.save(to: url)
+        } catch {
+            logger.error("Typst save as failed: \(error.localizedDescription)")
+            return false
+        }
+        fileAccess = access
+        return true
+    }
+
+    // Saves here are synchronous, so nothing is ever admitted and left pending.
+    func finishPendingWrites() {}
+    func finishPendingWritesInBackground() async {}
+    var hasPendingWrites: Bool { false }
+
+    /// The close/quit save, with the physical write off the main actor. True only when the buffer was
+    /// written and is clean. Never writes for an untitled buffer or one awaiting the overwrite
+    /// confirmation (the host asks first), and stops if approval is withdrawn.
+    func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool {
+        guard context.owner() != nil, whileApproved(), canWriteInPlace else { return false }
+        guard buffer.isDirty else { return true }
+        guard let plan = buffer.makeSavePlan() else { return false }
+        let outcome = await Task.detached { Result { try TypstFileWriter.save(plan) } }.value
+        switch outcome {
+        case .success(let result):
+            buffer.didSave(result)
+            return !buffer.isDirty
+        case .failure(let error):
+            logger.error("Typst quit save failed: \(error.localizedDescription)")
+            if whileApproved(), let owner = context.owner() {
+                context.reveal()
+                owner.postTransientToast("Save failed. \(error.localizedDescription)")
+            }
+            return false
+        }
+    }
+
+    /// Typst has no annotation responder.
+    func ownsAnnotationResponder(_ responder: NSResponder?) -> Bool { false }
+
+    // The view position is kept elsewhere once the editor and preview exist; for now there is none.
+    func captureViewSnapshot() {}
+    func restoreViewSnapshot() {}
+    func clearSearchSnapshot() {}
+}
