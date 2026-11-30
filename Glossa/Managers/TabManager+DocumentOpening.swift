@@ -14,15 +14,6 @@ import UniformTypeIdentifiers
 import os.log
 import MarkdownEngine
 
-/// The tab content a URL opens as, decided by file extension — the single
-/// authority the open paths branch on so a `.md` never reaches the PDF
-/// firewall. Classified by `URL.glossaIsMarkdown` (`glossaMarkdownExtensions`).
-private enum DocumentKind {
-    case pdf
-    case markdown
-    case epub
-}
-
 /// Why a document didn't open, when the toast can say more than that.
 enum OpenFailureReason: Equatable {
     case drmProtected
@@ -32,6 +23,10 @@ extension TabManager {
 
     @discardableResult
     func createNewTab(with url: URL? = nil, isSecurityScoped: Bool = false) -> Task<Void, Never>? {
+        if let url, documentKind(for: url) == nil {
+            reportOpenFailure(url)
+            return nil
+        }
         let previousActiveTabID = activeTabID
 
         // Edit mode is ephemeral: leaving the tab exits it (ADR-0005), same
@@ -175,6 +170,12 @@ extension TabManager {
     /// on to another app).
     @discardableResult
     func openDocument(url: URL, isSecurityScoped: Bool, replaceCurrent: Bool = false, bringsToFront: Bool = true, pdfPageIndex: Int? = nil) -> Task<Void, Never>? {
+        // Decided before anything else changes (or downloads): an unknown extension
+        // is reported like any document that won't open, never loaded as a PDF.
+        guard documentKind(for: url) != nil else {
+            reportOpenFailure(url)
+            return nil
+        }
         if let existingTabID = tabID(for: url) {
             selectTab(existingTabID)
             followPDFPageLink(pdfPageIndex, to: url)
@@ -332,7 +333,11 @@ extension TabManager {
             return createNewTab(with: url, isSecurityScoped: isSecurityScoped)
         }
 
-        switch documentKind(for: url) {
+        guard let kind = documentKind(for: url) else {
+            reportOpenFailure(url)
+            return nil
+        }
+        switch kind {
         case .pdf:
             if let pdfManager = session.content.pdf?.pdfManager {
                 // PDF → PDF (placeholder reuse or replace-current): load into the
@@ -909,14 +914,9 @@ extension TabManager {
         logger.debug("session.create.markdown tab=\(tabID.uuidString, privacy: .public)")
     }
 
-    private func documentKind(for url: URL) -> DocumentKind {
-        // Classified off the single shared Markdown predicate. The open gate
-        // (`URL.glossaIsOpenableDocument`) guarantees every URL reaching here is
-        // an openable document — PDF or Markdown — so a non-Markdown extension is
-        // necessarily a PDF; this is a binary split, not an "assume PDF for unknown".
-        if url.glossaIsMarkdown { return .markdown }
-        if url.glossaIsEPUB { return .epub }
-        return .pdf
+    /// `nil` for an extension Glossa doesn't open: it is never assumed to be a PDF.
+    private func documentKind(for url: URL) -> DocumentKind? {
+        DocumentKind(url: url)
     }
 
 }
