@@ -35,39 +35,51 @@ struct TypstTabView: View {
         }
     }
 
+    private var layout: TypstTabLayout { tabManager.typstLayout(for: tabID) }
+
     private var panes: some View {
         GeometryReader { proxy in
             let total = proxy.size.width
-            let sourceWidth = (total * fraction).rounded()
+            let sourceWidth: CGFloat = switch layout {
+            case .sourceOnly: total
+            case .split: (total * fraction).rounded()
+            case .previewOnly: 0
+            }
             ZStack(alignment: .leading) {
                 Color(nsColor: .textBackgroundColor).ignoresSafeArea()
                 HStack(spacing: 0) {
-                    // Tied to the content, so a different document gets a fresh editor.
-                    TypstSourceEditor(
-                        buffer: content.buffer,
-                        text: content.buffer.text,
-                        fontSize: Self.sourceFontSize,
-                        topInset: topInset,
-                        appearanceName: nil,
-                        reveal: SourceLineReveal(line: 0, token: 0),
-                        selection: selection
-                    )
-                    .id(ObjectIdentifier(content))
-                    .frame(width: sourceWidth)
-                    Divider()
-                    TypstPreviewView(coordinator: content.preview)
-                        .padding(.top, topInset)
-                        .frame(maxWidth: .infinity)
+                    if layout.showsSource {
+                        // Tied to the content, so a different document gets a fresh editor.
+                        TypstSourceEditor(
+                            buffer: content.buffer,
+                            text: content.buffer.text,
+                            fontSize: Self.sourceFontSize,
+                            topInset: topInset,
+                            appearanceName: nil,
+                            reveal: SourceLineReveal(line: 0, token: 0),
+                            selection: selection
+                        )
+                        .id(ObjectIdentifier(content))
+                        .frame(width: sourceWidth)
+                    }
+                    if layout == .split { Divider() }
+                    if layout.showsPreview {
+                        TypstPreviewView(coordinator: content.preview)
+                            .padding(.top, topInset)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                SplitDividerHandle(
-                    totalWidth: total,
-                    fraction: fraction,
-                    onChange: { tabManager.setTypstSourceFraction($0, for: tabID) },
-                    onReset: { tabManager.setTypstSourceFraction(0.5, for: tabID) }
-                )
-                .frame(width: SplitDividerHandle.hitWidth)
-                .offset(x: sourceWidth - SplitDividerHandle.hitWidth / 2)
-                .padding(.top, topInset)
+                if layout == .split {
+                    SplitDividerHandle(
+                        totalWidth: total,
+                        fraction: fraction,
+                        onChange: { tabManager.setTypstSourceFraction($0, for: tabID) },
+                        onReset: { tabManager.setTypstSourceFraction(0.5, for: tabID) }
+                    )
+                    .frame(width: SplitDividerHandle.hitWidth)
+                    .offset(x: sourceWidth - SplitDividerHandle.hitWidth / 2)
+                    .padding(.top, topInset)
+                }
             }
         }
     }

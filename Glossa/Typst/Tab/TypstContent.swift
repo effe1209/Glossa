@@ -31,6 +31,20 @@ final class TypstContent {
     /// The problems of the latest compilation. A single file: every diagnostic is read against the buffer.
     let diagnostics: TypstDiagnosticsStore
 
+    /// Whether a compilation is running. Set by whatever runs them.
+    var isCompiling = false
+    /// What "Compile now" does. Nil until a compiler is attached, which leaves the button off.
+    var compileHandler: (@MainActor () -> Void)?
+    var canCompile: Bool { compileHandler != nil }
+
+    /// How the last compilation went, from what the tab holds.
+    var status: TypstCompileStatus {
+        TypstCompileStatus.make(isCompiling: isCompiling, preview: preview.state,
+                                errorCount: diagnostics.errorCount, warningCount: diagnostics.warningCount)
+    }
+
+    func compileNow() { compileHandler?() }
+
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.
     @ObservationIgnored private(set) var fileAccess: MarkdownFileAccess?

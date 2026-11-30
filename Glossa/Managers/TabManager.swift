@@ -421,6 +421,14 @@ final class TabManager {
         sessions[tabID]?.uiState.markdownSplitView = value
     }
 
+    func typstLayout(for tabID: UUID) -> TypstTabLayout {
+        sessions[tabID]?.uiState.typstLayout ?? .split
+    }
+
+    func setTypstLayout(_ value: TypstTabLayout, for tabID: UUID) {
+        sessions[tabID]?.uiState.typstLayout = value
+    }
+
     func typstSourceFraction(for tabID: UUID) -> CGFloat {
         sessions[tabID]?.uiState.typstSourceFraction ?? 0.5
     }

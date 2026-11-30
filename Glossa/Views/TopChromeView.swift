@@ -279,8 +279,13 @@ private struct ActiveFloatingToolbar: View {
                 onFind: { tabManager.requestFind() }
             )
             .id(runtime.tabID)
-        case .typst:
-            Color.clear  // the Typst toolbar arrives with T3.12
+        case .typst(let runtime):
+            TypstToolbar(
+                content: runtime.content,
+                layout: tabManager.typstLayout(for: runtime.tabID),
+                onSelectLayout: { tabManager.setTypstLayout($0, for: runtime.tabID) }
+            )
+            .id(runtime.tabID)
         case nil:
             Color.clear
         }
