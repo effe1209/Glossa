@@ -31,6 +31,8 @@ final class TypstContent {
     let preview = TypstPreviewCoordinator()
     /// The problems of the latest compilation. A single file: every diagnostic is read against the buffer.
     let diagnostics: TypstDiagnosticsStore
+    /// Find and Replace over the source, behind the shared Find bar.
+    let find: TypstFindDriver
 
     /// Whether a compilation is running.
     var isCompiling = false
@@ -48,6 +50,17 @@ final class TypstContent {
     }
 
     func compileNow() { compileHandler?() }
+
+    /// What the source underlines: the problems of the latest compilation that point into this
+    /// document's own file (one inside another project file or a package is not in this text).
+    var underlineSet: TypstUnderlineSet {
+        let main = buffer.url?.lastPathComponent ?? TypstCompilationDriver.untitledMainFile
+        let marks = diagnostics.items.compactMap { item -> TypstDiagnosticMark? in
+            guard item.file == main, let range = item.utf16Range else { return nil }
+            return TypstDiagnosticMark(range: range, isError: item.severity == .error)
+        }
+        return TypstUnderlineSet(generation: diagnostics.generation, marks: marks)
+    }
 
     // MARK: Hidden tab
 
@@ -117,6 +130,7 @@ final class TypstContent {
         self.buffer = buffer
         self.fileAccess = fileAccess
         diagnostics = TypstDiagnosticsStore { [weak buffer] _ in buffer?.text }
+        find = TypstFindDriver { [weak buffer] in buffer?.text ?? "" }
         let driver = TypstCompilationDriver(buffer: buffer, preview: preview, diagnostics: diagnostics,
                                             makeCompiler: makeCompiler, config: compileConfig,
                                             evictCompilerCache: evictCompilerCache,

@@ -12,11 +12,18 @@ import SwiftUI
 struct TypstTabView: View {
     let tabID: UUID
     let content: TypstContent
+    let isActive: Bool
+    @Binding var showingSearch: Bool
+    let searchFocusRequest: Int
     let tabManager: TabManager
 
-    init(tabID: UUID, content: TypstContent, tabManager: TabManager) {
+    init(tabID: UUID, content: TypstContent, isActive: Bool = true, showingSearch: Binding<Bool> = .constant(false),
+         searchFocusRequest: Int = 0, tabManager: TabManager) {
         self.tabID = tabID
         self.content = content
+        self.isActive = isActive
+        self._showingSearch = showingSearch
+        self.searchFocusRequest = searchFocusRequest
         self.tabManager = tabManager
         // A file reopened where its cursor was starts with that place selected.
         let offset = content.buffer.cursorOffset
@@ -29,6 +36,10 @@ struct TypstTabView: View {
 
     @State private var settingsManager = SettingsManager.shared
     @State private var selection: TypstSelectionRequest
+    /// Bumps as Find closes, so the source takes the keyboard back.
+    @State private var sourceFocusToken = 0
+    /// Where Go to Line asked the source to land.
+    @State private var reveal = SourceLineReveal(line: 0, token: 0)
 
     private var fraction: CGFloat { tabManager.typstSourceFraction(for: tabID) }
 
@@ -44,6 +55,37 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        .sheet(isPresented: showingGoToLineBinding) { goToLineDialog }
+        .onChange(of: showingSearch) { wasShowing, isShowing in
+            if wasShowing, !isShowing, isActive { sourceFocusToken += 1 }
+        }
+    }
+
+    // MARK: Go to Line
+
+    /// Gated on `isActive`, as the other tabs' are: a hidden warm tab's window-modal sheet would strand
+    /// over the visible tab and move the wrong document.
+    private var showingGoToLineBinding: Binding<Bool> {
+        Binding(
+            get: { isActive && tabManager.showingGoToPage(for: tabID) },
+            set: { tabManager.setShowingGoToPage($0, for: tabID) }
+        )
+    }
+
+    private var goToLineDialog: some View {
+        GoToDialog(
+            title: "Go to Line",
+            prompt: "Line number",
+            onSubmit: { line in
+                if let problem = TypstGoToLine.problem(with: line, in: content.buffer.text) { return problem }
+                // A jump into a source that is not on screen brings it back.
+                if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
+                reveal = SourceLineReveal(line: line - 1, token: reveal.token + 1)
+                sourceFocusToken += 1
+                return nil
+            },
+            isPresented: showingGoToLineBinding
+        )
     }
 
     private var layout: TypstTabLayout { tabManager.typstLayout(for: tabID) }
@@ -67,8 +109,11 @@ struct TypstTabView: View {
                             fontSize: Self.sourceFontSize,
                             topInset: topInset,
                             appearanceName: nil,
-                            reveal: SourceLineReveal(line: 0, token: 0),
-                            selection: selection
+                            reveal: reveal,
+                            selection: selection,
+                            underlines: content.underlineSet,
+                            find: content.find,
+                            focusToken: sourceFocusToken
                         )
                         .id(ObjectIdentifier(content))
                         .frame(width: sourceWidth)
@@ -92,6 +137,10 @@ struct TypstTabView: View {
                     .padding(.top, topInset)
                 }
             }
+        }
+        .overlay(alignment: .bottom) {
+            FindOverlay(driver: content.find, isActive: isActive, showingSearch: $showingSearch,
+                        focusRequest: searchFocusRequest)
         }
     }
 }

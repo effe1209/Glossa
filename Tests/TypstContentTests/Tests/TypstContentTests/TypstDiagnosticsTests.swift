@@ -24,6 +24,40 @@ final class TypstContentDiagnosticsTests: XCTestCase {
         XCTAssertTrue(content.diagnostics.items.isEmpty)
     }
 
+    // MARK: What the source underlines
+
+    func testTheSourceUnderlinesOnlyTheProblemsInItsOwnFile() {
+        let content = TypstContent()
+        content.buffer.replaceText("é = Title\n#bad\n")
+        content.diagnostics.update(diagnostics: [
+            diag(.error, "own error", start: 11, end: 15, file: "untitled.typ"),
+            diag(.warning, "own warning", start: 0, end: 2, file: "untitled.typ"),
+            diag(.error, "another file", start: 0, end: 3, file: "other.typ"),
+            diag(.error, "no place", file: nil),
+        ], generation: 7)
+        let set = content.underlineSet
+        XCTAssertEqual(set.generation, 7)
+        // Errors first, in UTF-16 units: the é is one unit, so "#bad" starts at 10.
+        XCTAssertEqual(set.marks, [TypstDiagnosticMark(range: 10..<14, isError: true),
+                                   TypstDiagnosticMark(range: 0..<1, isError: false)])
+    }
+
+    func testASavedFileNamesItsOwnMainFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("underline-\(UUID().uuidString).typ")
+        try "#bad\n".write(to: url, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let content = try TypstContent(contentsOf: url)
+        content.diagnostics.update(diagnostics: [
+            diag(.error, "mine", start: 0, end: 4, file: url.lastPathComponent),
+            diag(.error, "untitled's", start: 0, end: 4, file: "untitled.typ"),
+        ], generation: 1)
+        XCTAssertEqual(content.underlineSet.marks, [TypstDiagnosticMark(range: 0..<4, isError: true)])
+    }
+
+    func testNoProblemsMeansNoMarks() {
+        XCTAssertEqual(TypstContent().underlineSet, TypstUnderlineSet.empty)
+    }
+
     func testRangesAreReadAgainstTheBuffersText() {
         let content = TypstContent()
         content.buffer.replaceText("é = Title\n#bad\n")

@@ -4,8 +4,8 @@
 //
 //  The view-layer projection of a Typst tab: the stable tab id plus the live
 //  `TypstContent` the editor and preview will bind to. Peer of `MarkdownRuntime`
-//  and `EPUBRuntime`. It answers the menu commands a Typst tab supports: zoom of the preview.
-//  Find arrives with its driver (T4.3).
+//  and `EPUBRuntime`. It answers the menu commands a Typst tab supports: zoom of the preview, Go to Line.
+//  Find and Replace are the content's `TypstFindDriver`, behind the shared Find bar.
 //
 
 import Foundation
@@ -18,10 +18,13 @@ struct TypstRuntime: Identifiable {
 }
 
 /// What the menus ask of a Typst tab. The preview zooms; Back and Forward, pages and comments are not
-/// Typst's, and Find has no driver yet.
+/// Typst's.
 extension TypstRuntime: ContentCommands {
-    var findDriver: (any FindDriving)? { nil }
+    var findDriver: (any FindDriving)? { content.find }
     var acceptsViewCommands: Bool { true }
+
+    var goToDialogTitle: String { "Go to Line…" }
+    var canShowGoToDialog: Bool { true }
 
     var canGoBack: Bool { false }
     var canGoForward: Bool { false }

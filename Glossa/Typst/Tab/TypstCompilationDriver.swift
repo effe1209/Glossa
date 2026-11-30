@@ -43,6 +43,9 @@ final class TypstCompilationDriver {
         return try engine.makeWorld(root: location.root, main: location.main)
     }
 
+    /// The main file's name in the scratch folder an untitled buffer compiles in.
+    nonisolated static let untitledMainFile = "untitled.typ"
+
     private enum Command {
         case text(String)
         case request(TypstCompileReason)
@@ -140,7 +143,7 @@ final class TypstCompilationDriver {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             scratch = folder
         }
-        return TypstProjectLocation(root: folder, main: "untitled.typ")
+        return TypstProjectLocation(root: folder, main: Self.untitledMainFile)
     }
 
     private func start(firstRequest: TypstCompileReason = .manual) {

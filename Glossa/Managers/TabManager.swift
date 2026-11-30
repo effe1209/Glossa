@@ -849,8 +849,8 @@ final class TabManager {
             content.searchManager.clear()
         case .epub(let content):
             content.searchManager.clear()
-        case .typst:
-            break  // no Find backend yet (T4.3)
+        case .typst(let content):
+            content.find.clear()
         }
     }
 

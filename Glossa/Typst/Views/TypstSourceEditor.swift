@@ -5,7 +5,8 @@
 //  The source pane of a Typst tab: a plain `NSTextView` (TextKit 2, from
 //  `scrollableTextView()`) in a monospaced font, editing a `TypstBuffer`. Its undo is the
 //  buffer's own `UndoManager`, so the Edit menu and the text view can never drive two stacks.
-//  Highlighting, diagnostic underlines, indentation and Find build on it later (M4).
+//  Highlighting (`TypstHighlighter`) and diagnostic underlines (`TypstDiagnosticUnderlines`) are on it;
+//  indentation and Find build on it later (M4).
 //
 //  Evolved from the Markdown split view's source editor, which stays untouched. Reveal requests
 //  reuse `SourceLineReveal`.
@@ -28,6 +29,12 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     private var lastRevealToken = 0
     private var lastSelectionToken = 0
     private let undoObservers = ObserverBag()
+    let highlighter = TypstHighlighter()
+    let underlines = TypstDiagnosticUnderlines()
+    /// Find's backend for this tab, when the tab has one. Set before the view is made.
+    var find: TypstFindDriver?
+    private var lastFocusToken = 0
+    private var lastInserted = NSRange(location: 0, length: 0)
 
     init(buffer: TypstBuffer) {
         self.buffer = buffer
@@ -38,7 +45,12 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             undoObservers.add(NotificationCenter.default.addObserver(
                 forName: name, object: buffer.undo.manager, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.syncBufferFromView() }
+                MainActor.assumeIsolated {
+                    self?.syncBufferFromView()
+                    self?.highlighter.highlightAll()
+                    self?.underlines.clear()
+                    self?.find?.sourceChanged()
+                }
             })
         }
     }
@@ -68,23 +80,44 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         // After the text is set: that resets the selection, which must not count as the cursor moving.
         textView.delegate = self
         self.textView = textView
+        highlighter.attach(textView)
+        highlighter.highlightAll()
+        underlines.attach(textView)
+        find?.attach(self)
         return scrollView
     }
 
     /// Brings the view up to date with the buffer and the chrome around it.
     func update(_ scrollView: NSScrollView, text: String, fontSize: CGFloat, topInset: CGFloat,
                 appearanceName: NSAppearance.Name?, reveal: SourceLineReveal,
-                selection: TypstSelectionRequest = TypstSelectionRequest(range: nil, token: 0)) {
+                selection: TypstSelectionRequest = TypstSelectionRequest(range: nil, token: 0),
+                underlines underlineSet: TypstUnderlineSet = .empty, focusToken: Int = 0) {
         guard let textView else { return }
         scrollView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
         scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
         let font = NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 1), weight: .regular)
-        if textView.font != font { textView.font = font }
+        if textView.font != font {
+            textView.font = font
+            highlighter.highlightAll()
+        }
         // An outside change (a reload) reaches the view; the view's own edits already match.
-        if textView.string != text {
+        let reloaded = textView.string != text
+        if reloaded {
             let selection = textView.selectedRange()
             textView.string = text
             textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+            highlighter.highlightAll()
+        }
+        // A reload leaves the stored ranges meaningless; the next result brings new ones.
+        if reloaded {
+            underlines.discard(through: underlineSet.generation)
+            find?.sourceChanged()
+        } else {
+            underlines.apply(underlineSet)
+        }
+        if focusToken != lastFocusToken {
+            lastFocusToken = focusToken
+            textView.window?.makeFirstResponder(textView)
         }
         if reveal.token != lastRevealToken {
             lastRevealToken = reveal.token
@@ -98,7 +131,19 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
 
     // MARK: NSTextViewDelegate
 
-    func textDidChange(_ notification: Notification) { syncBufferFromView() }
+    func textDidChange(_ notification: Notification) {
+        underlines.textEdited(inserted: lastInserted)
+        stripFindHighlight(inserted: lastInserted)
+        syncBufferFromView()
+        find?.sourceChanged()
+    }
+
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        let length = (replacementString as NSString?)?.length ?? 0
+        lastInserted = NSRange(location: affectedCharRange.location, length: length)
+        highlighter.noteEdit(range: affectedCharRange, replacementLength: length)
+        return true
+    }
 
     func textViewDidChangeSelection(_ notification: Notification) {
         guard let textView else { return }
@@ -146,7 +191,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         if target.length > 0 { textView.showFindIndicator(for: target) }
     }
 
-    private func center(_ range: NSRange, in scrollView: NSScrollView) {
+    func center(_ range: NSRange, in scrollView: NSScrollView) {
         guard let textView else { return }
         if let midY = lineMidY(of: range, in: textView) {
             let visible = scrollView.contentView.bounds.height
@@ -185,13 +230,25 @@ struct TypstSourceEditor: NSViewRepresentable {
     let appearanceName: NSAppearance.Name?
     let reveal: SourceLineReveal
     var selection = TypstSelectionRequest(range: nil, token: 0)
+    var underlines = TypstUnderlineSet.empty
+    /// Find's backend and a counter that asks the editor to take the keyboard (as Find closes).
+    var find: TypstFindDriver?
+    var focusToken = 0
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
-    func makeNSView(context: Context) -> NSScrollView { context.coordinator.makeScrollView() }
+    func makeNSView(context: Context) -> NSScrollView {
+        context.coordinator.find = find
+        return context.coordinator.makeScrollView()
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TypstSourceEditorController) {
+        coordinator.find?.detach(coordinator)
+    }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.update(scrollView, text: text, fontSize: fontSize, topInset: topInset,
-                                   appearanceName: appearanceName, reveal: reveal, selection: selection)
+                                   appearanceName: appearanceName, reveal: reveal, selection: selection,
+                                   underlines: underlines, focusToken: focusToken)
     }
 }

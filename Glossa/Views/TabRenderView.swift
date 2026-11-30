@@ -65,7 +65,14 @@ struct TabRenderView: View {
                 tabManager: tabManager
             )
         case .typst(let runtime):
-            TypstTabView(tabID: runtime.tabID, content: runtime.content, tabManager: tabManager)
+            TypstTabView(
+                tabID: runtime.tabID,
+                content: runtime.content,
+                isActive: isActive,
+                showingSearch: $showingSearch,
+                searchFocusRequest: searchFocusRequest,
+                tabManager: tabManager
+            )
         }
     }
 }
