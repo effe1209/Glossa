@@ -13,6 +13,7 @@
 		0013A9B02FE6801F00C44F8F /* MarkdownEngineMermaid in Frameworks */ = {isa = PBXBuildFile; productRef = 0013A9AF2FE6801F00C44F8F /* MarkdownEngineMermaid */; };
 		00EPUB0002FE6801F00C44F8F /* EPUBKit in Frameworks */ = {isa = PBXBuildFile; productRef = 00EPUB0003FE6801F00C44F8F /* EPUBKit */; };
 		0040E81B2F19446D000B1D33 /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 00MATH0012F1A00000000002 /* SwiftMath */; };
+		00TYPST0002FE6801F00C44F8F /* TypstCore in Frameworks */ = {isa = PBXBuildFile; productRef = 00TYPST0003FE6801F00C44F8F /* TypstCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +56,7 @@
 				0013A9AE2FE6801F00C44F8F /* MarkdownEngineCodeBlocks in Frameworks */,
 				0013A9B02FE6801F00C44F8F /* MarkdownEngineMermaid in Frameworks */,
 				00EPUB0002FE6801F00C44F8F /* EPUBKit in Frameworks */,
+				00TYPST0002FE6801F00C44F8F /* TypstCore in Frameworks */,
 				0040E81B2F19446D000B1D33 /* SwiftMath in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -114,6 +116,7 @@
 				0013A9AD2FE6801F00C44F8F /* MarkdownEngineCodeBlocks */,
 				0013A9AF2FE6801F00C44F8F /* MarkdownEngineMermaid */,
 				00EPUB0003FE6801F00C44F8F /* EPUBKit */,
+				00TYPST0003FE6801F00C44F8F /* TypstCore */,
 			);
 			productName = Glossa;
 			productReference = 00985C642EE4A10500E48813 /* Glossa.app */;
@@ -147,6 +150,7 @@
 				00MATH0012F1A00000000001 /* XCRemoteSwiftPackageReference "SwiftMath" */,
 				0013A9A82FE6801F00C44F8F /* XCLocalSwiftPackageReference "Vendor/swift-markdown-engine" */,
 				00EPUB0001FE6801F00C44F8F /* XCLocalSwiftPackageReference "Vendor/EPUBKit" */,
+				00TYPST0001FE6801F00C44F8F /* XCLocalSwiftPackageReference "Vendor/GlossaTypstCore" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 00985C652EE4A10500E48813 /* Products */;
@@ -538,6 +542,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Vendor/EPUBKit;
 		};
+		00TYPST0001FE6801F00C44F8F /* XCLocalSwiftPackageReference "Vendor/GlossaTypstCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/GlossaTypstCore;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -576,6 +584,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 00MATH0012F1A00000000001 /* XCRemoteSwiftPackageReference "SwiftMath" */;
 			productName = SwiftMath;
+		};
+		00TYPST0003FE6801F00C44F8F /* TypstCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TypstCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

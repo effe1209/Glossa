@@ -96,6 +96,15 @@ protocol TabDocument: AnyObject {
     func finishPendingWritesInBackground() async
     var hasPendingWrites: Bool { get }
 
+    /// The close/quit save that runs off the main thread's synchronous path. Each
+    /// content decides how it is written and how a failure is surfaced, so the quit
+    /// coordinator no longer branches on the content type. `DirtyDoc` has already
+    /// checked cancellation, approval and ownership once; `context` re-resolves
+    /// the owner after every suspension. Approval belongs to the invoking request:
+    /// a dispatched save continues even when that request stops waiting. Returns
+    /// true only when the content was written and is no longer dirty.
+    func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool
+
     /// True only for this backend's live editable native annotation responder.
     /// Query the claim target window's current responder immediately before an
     /// automatic claim. Draft existence and foreign fields do not confer ownership.
@@ -117,6 +126,19 @@ protocol TabDocument: AnyObject {
 
     /// Clears just the search part of the activation snapshot. Markdown: no-op.
     func clearSearchSnapshot()
+}
+
+// MARK: - Quit save context
+
+/// What a content backend needs from its tab to run the quit-time save: the
+/// session it lives in, a lookup that resolves the owning window again each time
+/// it is called (ownership can change across a suspension), and a way to bring
+/// that document forward before reporting a failure.
+@MainActor
+struct QuitSaveContext {
+    let session: TabSession
+    let owner: () -> TabManager?
+    let reveal: () -> Void
 }
 
 // MARK: - TabContent routing
@@ -231,32 +253,8 @@ extension DirtyDoc {
     /// Approval belongs to the invoking close/quit request. A dispatched save
     /// continues normally even when that request stops waiting.
     func saveInBackground(whileApproved: @escaping () -> Bool) async -> Bool {
-        guard !Task.isCancelled, whileApproved(), let currentOwner = owner else { return false }
-        if let content = session.content.markdown {
-            let allowed = await currentOwner.confirmSaveOverExternalChangeInBackground(content, session: session, selectingForClose: true, whileApproved: whileApproved)
-            guard whileApproved() else { return false }
-            guard allowed else { return !document.isDirty }
-            guard currentOwner.confirmReplacingInvalidUTF8(content), whileApproved() else { return false }
-            let completion = await content.documentManager.saveWithCompletion()
-            guard let currentOwner = owner else { return false }
-            currentOwner.publishSavedDocumentIdentity(session)
-            if completion.didWrite, completion.isCurrent {
-                if whileApproved() { content.presentEncodingDowngradeNoteIfNeeded() }
-                content.noteWasSaved()
-            } else if completion.isCurrent, whileApproved() {
-                reveal()
-                currentOwner.postTransientToast(completion.failureReason.map { "Save failed. \($0)" } ?? "Save failed. Your edits are still open.")
-            }
-            return completion.didWrite && !document.isDirty
-        }
-        guard let manager = session.pdfManager, whileApproved() else { return false }
-        let completion = await manager.saveWithCompletion()
-        guard let currentOwner = owner, manager.acceptsSaveCompletion(completion) else { return false }
-        currentOwner.publishSavedDocumentIdentity(session)
-        if !completion.didWrite, manager.isCurrentSaveCompletion(completion), whileApproved() {
-            reveal()
-            currentOwner.postTransientToast("Save failed. Your edits are still open.")
-        }
-        return completion.didWrite && !document.isDirty
+        guard !Task.isCancelled, whileApproved(), owner != nil else { return false }
+        let context = QuitSaveContext(session: session, owner: { owner }, reveal: { reveal() })
+        return await document.saveForQuitInBackground(context: context, whileApproved: whileApproved)
     }
 }

@@ -1,0 +1,523 @@
+import Foundation
+import Testing
+@testable import TypstCore
+@testable import TypstServices
+
+// MARK: - Test doubles and helpers
+
+/// A compiler that does no work but can be held, slowed, or made to fail, and that records what it was asked.
+private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = DispatchSemaphore(value: 0)
+    private var started: [UInt64] = []
+    private var returned = 0
+    private var running = 0
+    private var maxRunning = 0
+    private var holdNextCompile = false
+    private var failure: TypstError?
+    private var overlayFailure: TypstError?
+    private var overlays: [String: String] = [:]
+    private var overlaysAtCompile: [[String: String]] = []
+    var delay: TimeInterval = 0
+
+    var compileCount: Int { lock.withLock { started.count } }
+    var returnedCount: Int { lock.withLock { returned } }
+    var generations: [UInt64] { lock.withLock { started } }
+    var maxConcurrent: Int { lock.withLock { maxRunning } }
+    var currentOverlays: [String: String] { lock.withLock { overlays } }
+    var overlaysSeenByCompiles: [[String: String]] { lock.withLock { overlaysAtCompile } }
+
+    /// The next compilation blocks inside `compile` until `release()`.
+    func holdNext() { lock.withLock { holdNextCompile = true } }
+    func release() { gate.signal() }
+    func failNext(_ error: TypstError) { lock.withLock { failure = error } }
+    func failOverlays(_ error: TypstError?) { lock.withLock { overlayFailure = error } }
+
+    func setMain(_ path: String) throws {}
+    func setOverlay(path: String, text: String) throws {
+        try lock.withLock {
+            if let overlayFailure { throw overlayFailure }
+            overlays[path] = text
+        }
+    }
+    func removeOverlay(path: String) throws { lock.withLock { overlays[path] = nil } }
+    func invalidate(path: String) throws {}
+
+    func compile(generation: UInt64) throws -> TypstCompileOutput {
+        let (hold, wait) = lock.withLock { () -> (Bool, TimeInterval) in
+            started.append(generation)
+            overlaysAtCompile.append(overlays)
+            running += 1
+            maxRunning = max(maxRunning, running)
+            let hold = holdNextCompile
+            holdNextCompile = false
+            return (hold, delay)
+        }
+        if hold { gate.wait() }
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+        let failure = lock.withLock { () -> TypstError? in
+            running -= 1
+            returned += 1
+            defer { self.failure = nil }
+            return self.failure
+        }
+        if let failure { throw failure }
+        return TypstCompileOutput(generation: generation, pdf: Data([1]), pageCount: 1, diagnostics: [], duration: .zero)
+    }
+}
+
+/// Collects the service's events from a background task.
+private final class Collector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [TypstCompileEvent] = []
+    private var done = false
+
+    init(_ service: TypstCompileService) {
+        let events = service.events
+        Task { [self] in
+            for await event in events { lock.withLock { all.append(event) } }
+            lock.withLock { done = true }
+        }
+    }
+
+    var events: [TypstCompileEvent] { lock.withLock { all } }
+    var ended: Bool { lock.withLock { done } }
+    var finished: [TypstCompileResult] {
+        events.compactMap { if case .finished(let result) = $0 { result } else { nil } }
+    }
+    var startedGenerations: [UInt64] {
+        events.compactMap { if case .started(let generation) = $0 { generation } else { nil } }
+    }
+    /// The `index`th result; a failed expectation rather than a crash when it never came.
+    func result(_ index: Int) throws -> TypstCompileResult {
+        let results = finished
+        try #require(results.indices.contains(index), "result \(index) never arrived")
+        return results[index]
+    }
+    var slowGenerations: [UInt64] {
+        events.compactMap { if case .slow(let generation) = $0 { generation } else { nil } }
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+}
+
+/// Polls until `condition` holds; false after `seconds`.
+private func waitUntil(_ seconds: Double = 5, _ condition: () async -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(seconds)
+    while ContinuousClock.now < deadline {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return await condition()
+}
+
+private func quiet(_ milliseconds: Int) async {
+    try? await Task.sleep(for: .milliseconds(milliseconds))
+}
+
+private let fast = TypstCompileServiceConfig(debounce: .milliseconds(30), slowThreshold: .seconds(30), evictAge: nil)
+
+// MARK: - Tests with a controllable compiler
+
+@Suite("TypstCompileService")
+struct TypstCompileServiceTests {
+    // MARK: Coalescing
+
+    @Test func aBurstOfHundredEditsCompilesAtMostTwice() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        for index in 0..<100 { try await service.edit(path: "main.typ", text: "= \(index)") }
+
+        #expect(await waitUntil { events.finished.count >= 1 })
+        await quiet(200)
+        #expect(fake.compileCount <= 2)
+        let last = try #require(events.finished.last)
+        #expect(last.generation == 100)
+        #expect(last.isLatest)
+        #expect(last.reason == .edit)
+        await service.shutdownAndWait()
+    }
+
+    @Test func editsDuringARunFoldIntoOneFollowUp() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        for index in 0..<100 { try await service.edit(path: "main.typ", text: "= \(index)") }
+        await quiet(100) // longer than the debounce, still running
+        #expect(fake.compileCount == 1)
+        #expect(await service.isBusy)
+
+        fake.release()
+        #expect(await waitUntil { events.finished.count == 2 })
+        await quiet(150)
+        #expect(fake.compileCount == 2)
+        let first = try events.result(0)
+        let second = try events.result(1)
+        #expect(first.generation == 1)
+        #expect(!first.isLatest)
+        #expect(second.generation == 101)
+        #expect(second.isLatest)
+        #expect(await waitUntil { !fake.generations.isEmpty && fake.returnedCount == 2 })
+        await service.shutdownAndWait()
+    }
+
+    @Test func generationsGrowAndOnlyOneCompilationRunsAtATime() async throws {
+        let fake = FakeCompiler()
+        fake.delay = 0.01
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        for index in 0..<60 {
+            if index % 7 == 0 { await service.request(.manual) } else { try await service.edit(path: "main.typ", text: "\(index)") }
+            if index % 5 == 0 { await quiet(3) }
+        }
+        #expect(await waitUntil { await !service.isBusy })
+        await quiet(100)
+
+        let generations = fake.generations
+        #expect(!generations.isEmpty)
+        #expect(generations == generations.sorted())
+        #expect(Set(generations).count == generations.count)
+        #expect(fake.maxConcurrent == 1)
+        #expect(events.finished.map(\.generation) == generations)
+        #expect(events.finished.last?.isLatest == true)
+        await service.shutdownAndWait()
+    }
+
+    @Test func eventsComeInOrder() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 1 })
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 2 })
+
+        let kinds = events.events.map { event -> String in
+            switch event {
+            case .started(let generation): "started \(generation)"
+            case .slow: "slow"
+            case .finished(let result): "finished \(result.generation)"
+            }
+        }
+        #expect(kinds == ["started 1", "finished 1", "started 2", "finished 2"])
+        await service.shutdownAndWait()
+    }
+
+    // MARK: Debounce and immediate requests
+
+    @Test func eachEditRestartsTheQuietPeriod() async throws {
+        let fake = FakeCompiler()
+        let config = TypstCompileServiceConfig(debounce: .milliseconds(250), slowThreshold: .seconds(30), evictAge: nil)
+        let service = TypstCompileService(compiler: fake, config: config)
+        let events = Collector(service)
+        let clock = ContinuousClock()
+
+        try await service.edit(path: "main.typ", text: "a")
+        await quiet(100)
+        try await service.edit(path: "main.typ", text: "b")
+        await quiet(100)
+        let lastEdit = clock.now
+        try await service.edit(path: "main.typ", text: "c")
+        await quiet(100)
+        #expect(fake.compileCount == 0) // 300 ms since the first edit, but only 100 since the last
+
+        #expect(await waitUntil { events.finished.count == 1 })
+        #expect(clock.now - lastEdit >= .milliseconds(200))
+        #expect((try events.result(0)).generation == 3)
+        await service.shutdownAndWait()
+    }
+
+    @Test(arguments: [TypstCompileReason.save, .manual, .fileSystem])
+    func everythingButAnEditStartsAtOnce(reason: TypstCompileReason) async throws {
+        let fake = FakeCompiler()
+        let config = TypstCompileServiceConfig(debounce: .seconds(10), slowThreshold: .seconds(30), evictAge: nil)
+        let service = TypstCompileService(compiler: fake, config: config)
+        let events = Collector(service)
+
+        await service.request(reason)
+        #expect(await waitUntil(2) { events.finished.count == 1 })
+        #expect((try events.result(0)).reason == reason)
+        await service.shutdownAndWait()
+    }
+
+    @Test func anImmediateRequestCancelsTheWaitingEdit() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: TypstCompileServiceConfig(debounce: .milliseconds(100), slowThreshold: .seconds(30), evictAge: nil))
+        let events = Collector(service)
+
+        try await service.edit(path: "main.typ", text: "a")
+        await service.request(.save)
+        #expect(await waitUntil { events.finished.count == 1 })
+        await quiet(300) // the edit's own timer would have fired by now
+        #expect(fake.compileCount == 1)
+        #expect((try events.result(0)).reason == .save)
+        await service.shutdownAndWait()
+    }
+
+    @Test func aWaitingSaveIsNotWeakenedByALaterEdit() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        // With a long debounce, only the save's own "start at once" can start the follow-up in time.
+        let config = TypstCompileServiceConfig(debounce: .seconds(10), slowThreshold: .seconds(30), evictAge: nil)
+        let service = TypstCompileService(compiler: fake, config: config)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        await service.request(.save)
+        try await service.edit(path: "main.typ", text: "typed after the save")
+        fake.release()
+
+        #expect(await waitUntil(2) { events.finished.count == 2 })
+        #expect((try events.result(1)).reason == .save)
+        #expect((try events.result(1)).generation == 3)
+        await service.shutdownAndWait()
+    }
+
+    // MARK: Overlays
+
+    @Test func anEditReachesTheCompilerBeforeItCompiles() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        try await service.edit(path: "main.typ", text: "= Hello")
+        #expect(await waitUntil { events.finished.count == 1 })
+        #expect(fake.overlaysSeenByCompiles == [["main.typ": "= Hello"]])
+        await service.shutdownAndWait()
+    }
+
+    @Test func aRefusedOverlayRequestsNothing() async throws {
+        let fake = FakeCompiler()
+        fake.failOverlays(.invalidArgument("not a project path"))
+        let service = TypstCompileService(compiler: fake, config: fast)
+
+        await #expect(throws: TypstError.invalidArgument("not a project path")) {
+            try await service.edit(path: "../x.typ", text: "")
+        }
+        #expect(await service.latestGeneration == 0)
+        await quiet(100)
+        #expect(fake.compileCount == 0)
+        await service.shutdownAndWait()
+    }
+
+    // MARK: Cancelling
+
+    @Test func cancelPendingForgetsAWaitingEdit() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+
+        try await service.edit(path: "main.typ", text: "a")
+        #expect(await service.isBusy)
+        await service.cancelPending()
+        #expect(await !service.isBusy)
+        await quiet(150)
+        #expect(fake.compileCount == 0)
+        await service.shutdownAndWait()
+    }
+
+    @Test func cancelPendingLeavesTheRunningCompilationAlone() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        await service.request(.save)
+        await service.cancelPending()
+        fake.release()
+
+        #expect(await waitUntil { events.finished.count == 1 })
+        await quiet(150)
+        #expect(fake.compileCount == 1)
+        await service.shutdownAndWait()
+    }
+
+    // MARK: Shutting down
+
+    @Test func shutdownDuringACompilationDiscardsItsResultAndEndsTheStream() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        await service.shutdown()
+        #expect(await waitUntil { events.ended })
+
+        fake.release()
+        #expect(await waitUntil { fake.returnedCount == 1 })
+        await quiet(100)
+        #expect(events.finished.isEmpty)
+        #expect(events.startedGenerations == [1])
+    }
+
+    @Test func shutdownAndWaitReturnsOnlyOnceTheCompilationHasFinished() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        let service = TypstCompileService(compiler: fake, config: fast)
+
+        await service.request(.manual)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        let returned = Flag()
+        Task {
+            await service.shutdownAndWait()
+            returned.set()
+        }
+        await quiet(100)
+        #expect(!returned.isSet)
+
+        fake.release()
+        #expect(await waitUntil { returned.isSet })
+        #expect(fake.returnedCount == 1)
+    }
+
+    @Test func nothingHappensAfterShutdown() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        try await service.edit(path: "main.typ", text: "pending")
+        await service.shutdown()
+        await service.shutdown() // twice is fine
+        try await service.edit(path: "main.typ", text: "too late")
+        await service.request(.manual)
+        try await service.setOverlay(path: "other.typ", text: "x")
+        try await service.setMain("other.typ")
+
+        await quiet(150)
+        #expect(fake.compileCount == 0)
+        #expect(fake.currentOverlays == ["main.typ": "pending"])
+        #expect(await waitUntil { events.ended })
+        #expect(events.events.isEmpty)
+    }
+
+    // MARK: Slow compilations and errors
+
+    @Test func aLongCompilationIsAnnounced() async throws {
+        let fake = FakeCompiler()
+        fake.delay = 0.3
+        let config = TypstCompileServiceConfig(debounce: .milliseconds(10), slowThreshold: .milliseconds(60), evictAge: nil)
+        let service = TypstCompileService(compiler: fake, config: config)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 1 })
+        #expect(events.slowGenerations == [1])
+        let order = events.events.map { event -> String in
+            switch event {
+            case .started: "started"
+            case .slow: "slow"
+            case .finished: "finished"
+            }
+        }
+        #expect(order == ["started", "slow", "finished"])
+        await service.shutdownAndWait()
+    }
+
+    @Test func aQuickCompilationIsNotAnnounced() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 1 })
+        await quiet(100)
+        #expect(events.slowGenerations.isEmpty)
+        await service.shutdownAndWait()
+    }
+
+    @Test func aFailedCompileIsAResultAndTheServiceKeepsWorking() async throws {
+        let fake = FakeCompiler()
+        fake.failNext(.state("boom"))
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let events = Collector(service)
+
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 1 })
+        #expect((try events.result(0)).error == .state("boom"))
+        #expect((try events.result(0)).output == nil)
+
+        await service.request(.manual)
+        #expect(await waitUntil { events.finished.count == 2 })
+        #expect((try events.result(1)).error == nil)
+        #expect((try events.result(1)).output?.pageCount == 1)
+        await service.shutdownAndWait()
+    }
+}
+
+// MARK: - Integration with a real world
+
+/// Counts the compilations a real `TypstWorld` is asked for.
+private final class CountingWorld: TypstCompiling, @unchecked Sendable {
+    let world: TypstWorld
+    private let lock = NSLock()
+    private var count = 0
+    var compileCount: Int { lock.withLock { count } }
+
+    init(_ world: TypstWorld) { self.world = world }
+
+    func setMain(_ path: String) throws { try world.setMain(path) }
+    func setOverlay(path: String, text: String) throws { try world.setOverlay(path: path, text: text) }
+    func removeOverlay(path: String) throws { try world.removeOverlay(path: path) }
+    func invalidate(path: String) throws { try world.invalidate(path: path) }
+    func compile(generation: UInt64) throws -> TypstCompileOutput {
+        lock.withLock { count += 1 }
+        return try world.compile(generation: generation)
+    }
+}
+
+@Suite("TypstCompileService with a real world")
+struct TypstCompileServiceIntegrationTests {
+    @Test func aHundredRapidEditsCompileAtMostTwiceAndTheLastTextWins() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("glossa-typstcore-service-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = "#set page(width: 10cm, height: 6cm, margin: 1cm)\n"
+        try (page + "= Start\n").write(to: folder.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+
+        let engine = try TypstEngine()
+        let counting = CountingWorld(try engine.makeWorld(root: folder, main: "main.typ"))
+        let config = TypstCompileServiceConfig(debounce: .milliseconds(40), slowThreshold: .seconds(30), evictAge: 10)
+        let service = TypstCompileService(compiler: counting, config: config)
+        let events = Collector(service)
+
+        for index in 0..<99 { try await service.edit(path: "main.typ", text: page + "= Version \(index)\n") }
+        try await service.edit(path: "main.typ", text: page + "#(\n") // the last text has an error
+
+        #expect(await waitUntil(20) { events.finished.last?.isLatest == true })
+        let last = try #require(events.finished.last)
+        #expect(counting.compileCount <= 2)
+        #expect(last.generation == 100)
+        #expect(last.output?.hasErrors == true) // the last text, not an earlier one
+
+        // Fixing the text and saving gives a clean document with a PDF.
+        try await service.edit(path: "main.typ", text: page + "= Fixed\n")
+        await service.request(.save)
+        #expect(await waitUntil(20) { events.finished.last?.generation == 102 })
+        let fixed = try #require(events.finished.last)
+        #expect(fixed.output?.hasErrors == false)
+        #expect(fixed.output?.pageCount == 1)
+        #expect(fixed.output?.pdf?.isEmpty == false)
+        #expect(fixed.reason == .save)
+
+        await service.shutdownAndWait()
+        #expect(await waitUntil { events.ended })
+    }
+}

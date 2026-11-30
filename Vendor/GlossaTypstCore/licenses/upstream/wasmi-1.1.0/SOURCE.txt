@@ -1,0 +1,9 @@
+Taken unchanged from the upstream repository wasmi-labs/wasmi at commit 8273dfb09d493971b7bb12fe614d740cdc857175, the commit recorded in the
+published crate's .cargo_vcs_info.json. The published crate package does not contain these files.
+
+LICENSE-APACHE (10842 bytes)
+  https://raw.githubusercontent.com/wasmi-labs/wasmi/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-APACHE
+  sha256 f031c1608e4a19e8cbcc3394cdba838067e79189610227459e8ffcd669e6f52d
+LICENSE-MIT (1062 bytes)
+  https://raw.githubusercontent.com/wasmi-labs/wasmi/8273dfb09d493971b7bb12fe614d740cdc857175/LICENSE-MIT
+  sha256 172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657

@@ -1,0 +1,149 @@
+Leading comment blocks (the consecutive lines starting with '%', up to the first line that does not) of the
+hyphenation pattern files of typst/hypher at commit d81cc506416bffef2a75ee2dc969d4b41bc36613, the commit recorded in the published hypher 0.1.8's
+.cargo_vcs_info.json. The published crate contains only the compiled tries, not these sources. Each header is
+kept as it is in the file; the pattern data after it is not kept. sha256 is of the whole upstream file.
+
+hyph-af.tex: file 80741 bytes, header 1451 bytes (46 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-af.tex
+  sha256 9c413b121d989ad8f0c95c0a4e4fa3bb78d412404919e04b71f609e10a85099f
+hyph-as.tex: file 3156 bytes, header 2320 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-as.tex
+  sha256 c0d23a0364983038ee73fdc9ee54dc8faa23d38111991b7c5c2b31833f22a050
+hyph-be.tex: file 36788 bytes, header 3137 bytes (70 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-be.tex
+  sha256 ce0c69d86e03c40bdd0ab9f4535cee2503fe2894590380e45a99974f029cea6f
+hyph-bg.tex: file 106100 bytes, header 44475 bytes (893 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-bg.tex
+  sha256 d37886f8cecea60bf829e4dd9dc1107aea8e8ee3eb92425423534bafac5f59b0
+hyph-bn.tex: file 3152 bytes, header 2316 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-bn.tex
+  sha256 b44ca65373a702020d5ffbf1acdffa78f5b4d3259b4f18a12a88b2a71ae2445d
+hyph-ca.tex: file 8991 bytes, header 2890 bytes (67 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-ca.tex
+  sha256 a5611c1761d09e5a85e34851715aba2633eb9d0a195013bac2b69b87e69b3f5e
+hyph-cs-sojka.tex: file 51467 bytes, header 963 bytes (14 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-cs-sojka.tex
+  sha256 ed9da95124ba7127cc559ffefa432916dd882d392c3fba9633dcac9ba12b3018
+hyph-da.tex: file 8454 bytes, header 2288 bytes (56 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-da.tex
+  sha256 23e0a50f0c20d632be06f973e700323463961eac737bb14f6c3787675a4f5575
+hyph-de-1996.tex: file 274609 bytes, header 2526 bytes (64 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-de-1996.tex
+  sha256 374ad1ce3263f8a2791ec070ef9b516c532dae64456f3fb656e617e8ae53a9d3
+hyph-el-monoton.tex: file 8327 bytes, header 1806 bytes (47 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-el-monoton.tex
+  sha256 abfd086443070d6c7e89710dc87429dce51bda1b55a6afd03e43f1d1cd04ff4a
+hyph-en-us.tex: file 34128 bytes, header 2234 bytes (59 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-en-us.tex
+  sha256 f4ffcd96c5cbc886bdad23f95dcae8edc3cd3620eae62f7946eceda97c4e68f8
+hyph-es.tex: file 42602 bytes, header 2505 bytes (61 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-es.tex
+  sha256 6a2e5f39a991a23d1cd8a23dbd0f6fe96a9f07561a6695f4f3320f47030e236c
+hyph-et.tex: file 25785 bytes, header 2506 bytes (61 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-et.tex
+  sha256 617abc528446e33c1690a3d13ae7629292d2f00557b1b4ec96cb2a1d790ac090
+hyph-fi-x-school.tex: file 2456 bytes, header 952 bytes (32 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-fi-x-school.tex
+  sha256 264a2ba2ab5237246f0bd902c7b3f111b03662ddd55c4dab03a9897e47e5491c
+hyph-fr.tex: file 30353 bytes, header 3138 bytes (71 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-fr.tex
+  sha256 526cad6fe8f52fcd3caa3fcaf667cb1740cfc14bca198680e00dc343a84594de
+hyph-gl.tex: file 22794 bytes, header 1121 bytes (34 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-gl.tex
+  sha256 7ea73336d2b2b7394a954b687222501e2407966b0ad2457c5d3c534380a0b190
+hyph-gu.tex: file 3078 bytes, header 2320 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-gu.tex
+  sha256 7b9f11a5fb0ab27bad7ed3a0b9dbb1ef33d67050069610cc7630de35d2a34cda
+hyph-hi.tex: file 3088 bytes, header 2308 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-hi.tex
+  sha256 a55a2766d7e1c2d36991f4fccfef639016721b41593029043c2d13bc340ef632
+hyph-hr.tex: file 10761 bytes, header 3131 bytes (66 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-hr.tex
+  sha256 69d684289c626c2576678112699c960d5821b52e7addbd473c0e8d0ef0c1694e
+hyph-hu.tex: file 529279 bytes, header 1174 bytes (40 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-hu.tex
+  sha256 c6f02d2b6f49d5068035f7bbc91aaeefd0b691ff806c17539a033a716c374692
+hyph-is.tex: file 27097 bytes, header 1061 bytes (33 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-is.tex
+  sha256 2707969ebe34a9ddfd861aaef40619e75ac78453718a56401aed91c5cbdcfcec
+hyph-it.tex: file 5011 bytes, header 3251 bytes (73 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-it.tex
+  sha256 6ce56ed6ed2ca7c0688838e366e6595e0429f984f4fc6e96ec045cebb1e76a47
+hyph-ka.tex: file 26863 bytes, header 1141 bytes (35 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-ka.tex
+  sha256 8044f2b27b802b996209cdbf8594f4c2fbf6f7a3cbb142eb529ddf2a50bc1e3b
+hyph-kmr.tex: file 2635 bytes, header 1271 bytes (40 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-kmr.tex
+  sha256 2299d69ff2e093291338275b20fa85a35c62abc156835647d5d91a9dfad476eb
+hyph-kn.tex: file 3117 bytes, header 2316 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-kn.tex
+  sha256 2f88ea093e99239f7c22a2b26455fcebec7a9dbcbfbfd73683582ea3af5fc99c
+hyph-la.tex: file 9443 bytes, header 7302 bytes (162 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-la.tex
+  sha256 84e0be1877beaf6d1d7a83d5639fb65a0e0645cd2447b0dbccfa5e63565abdfd
+hyph-lt.tex: file 11601 bytes, header 3171 bytes (70 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-lt.tex
+  sha256 6162b566620367abb827ba1457567e7a79680596919886a7138e48b346e983d1
+hyph-ml.tex: file 3257 bytes, header 2324 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-ml.tex
+  sha256 b37b1446d79587003d85887731df822aa01afea2f6d8cc5728d55e00a92edb8d
+hyph-mn.tex: file 16059 bytes, header 3108 bytes (68 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-mn.tex
+  sha256 22903e12e25e5348d7c2285f8d3173215540296e1b47f38515936618993988fa
+hyph-mr.tex: file 3112 bytes, header 2332 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-mr.tex
+  sha256 dd033b789f381081fbf05a976e34790b566f40ddcd276790f581b15b62eca844
+hyph-nl.tex: file 87546 bytes, header 2424 bytes (59 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-nl.tex
+  sha256 c3749c79c435edc8273b701148462dc3751f38f4d4e4381f7850ae4432a0a5f4
+hyph-no.tex: file 196495 bytes, header 2537 bytes (62 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-no.tex
+  sha256 05a2ac5fbf88bdc78c580e5cb8a158e6aa760d13756604f9523aa99feec3ec65
+hyph-or.tex: file 3054 bytes, header 2322 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-or.tex
+  sha256 a028fb9f5554f709cbc3f073873e5771b2b669e3725c9888d917c38152d8ea0b
+hyph-pa.tex: file 3062 bytes, header 2333 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-pa.tex
+  sha256 7582a5ac2e6959d64c13b3f2cee41222c810f1e0ed6b29c870da657fee09442a
+hyph-pl.tex: file 34118 bytes, header 3548 bytes (77 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-pl.tex
+  sha256 83ddbbd21bc06a44bc4f4a4c49c38782e809cff5f026b764c044daa29e818843
+hyph-pt.tex: file 5487 bytes, header 3278 bytes (70 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-pt.tex
+  sha256 c110a39e501db372d1d755e1c64464321a2efa7d8e9617f66001000389b941f2
+hyph-ru.tex: file 68421 bytes, header 1830 bytes (44 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-ru.tex
+  sha256 ce988fcc66e5e29d7474df5ab5b489d3f52a50ebccf570997f992d84221b922a
+hyph-sa.tex: file 10621 bytes, header 1308 bytes (37 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sa.tex
+  sha256 7f895b18be9ef598dfbc490ed19a24200712652eb0c5068f5c6fd88c363759c8
+hyph-sh-cyrl.tex: file 32824 bytes, header 1498 bytes (48 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sh-cyrl.tex
+  sha256 9b0f8f489868d3f98d4dec8a5d71f465ad5a70afde6857c6c2d79ec0344618fc
+hyph-sk.tex: file 20919 bytes, header 1029 bytes (32 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sk.tex
+  sha256 a3d18dada329f0893c55d56b456877472234304ce9c63480325dfe9ce211e257
+hyph-sl.tex: file 9070 bytes, header 3004 bytes (74 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sl.tex
+  sha256 27da982d03b881fe84f1c4fb42ba0948f33e01a3a44eaa5ebd07e01d20c72691
+hyph-sq.tex: file 3939 bytes, header 2447 bytes (70 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sq.tex
+  sha256 632e3c5c02d0f2260b4195e7b6e9f6e348c2deb57c61d2a0dc832209a332ee9f
+hyph-sv.tex: file 31706 bytes, header 2295 bytes (55 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-sv.tex
+  sha256 102253382bd91cdb7535de5c20744254c9ac9aaa4ca12ed420eb835e5004c0b3
+hyph-ta.tex: file 3201 bytes, header 2308 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-ta.tex
+  sha256 7154ee4519ae5fcebbb2c1d05fd7f19820b53db8b84dbaea34e6a6f6a8fd4642
+hyph-te.tex: file 3112 bytes, header 2312 bytes (58 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-te.tex
+  sha256 101a8f1664ea5a7520e06f07f0275c9bdf6ad3de63d6f74c4f44fd1369396ccd
+hyph-tk.tex: file 15831 bytes, header 1908 bytes (43 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-tk.tex
+  sha256 801ef59c14dab4fec0a9ae178632e63b8ef9f0362dcea74f4a3689a4a7908690
+hyph-tr.tex: file 5744 bytes, header 2589 bytes (64 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-tr.tex
+  sha256 9243b6fc1426b07dae71c6136bd7d4a907e01a36ab6326f349ee6c310e6bb2b5
+hyph-uk.tex: file 43691 bytes, header 1333 bytes (33 lines)
+  https://raw.githubusercontent.com/typst/hypher/d81cc506416bffef2a75ee2dc969d4b41bc36613/patterns/hyph-uk.tex
+  sha256 05fdacf5a771f5c528dd65f6f67b63fedb6f6caf768902c24ec81676e500966f

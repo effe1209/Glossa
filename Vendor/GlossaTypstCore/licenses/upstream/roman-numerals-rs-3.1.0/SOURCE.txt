@@ -1,0 +1,6 @@
+Taken unchanged from the upstream repository AA-Turner/roman-numerals at commit ec81337f99d8b557a6fce10f674c054050551444, the commit recorded in the
+published crate's .cargo_vcs_info.json. The published crate package does not contain these files.
+
+LICENCE.rst (7505 bytes)
+  https://raw.githubusercontent.com/AA-Turner/roman-numerals/ec81337f99d8b557a6fce10f674c054050551444/LICENCE.rst
+  sha256 c744ffc7e120b22e6620b613298dc003a2613c0ae489ee414fb1d473f24f916f

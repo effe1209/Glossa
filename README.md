@@ -96,8 +96,11 @@ Glossa is not distributed as a prebuilt download yet. The [releases page](https:
 ```bash
 git clone https://github.com/effe1209/Glossa.git
 cd Glossa
+Vendor/GlossaTypstCore/scripts/bootstrap.sh   # once per checkout: builds the Typst core (needs Rust)
 xcodebuild -project Glossa.xcodeproj -scheme "Glossa Direct" -configuration Release-Direct build
 ```
+
+**The Typst core needs Rust, once.** Glossa links the Typst compiler, which is written in Rust and is built from source into `Vendor/GlossaTypstCore/GlossaTypstCore.xcframework` (never checked in, about 115 MB). Until it exists, Xcode and `xcodebuild` stop at package resolution with a message that says to run the script above. The script checks for Rust 1.92.0 and the Xcode command line tools, tells you what is missing, and builds in a few minutes; running it again is only needed when the Rust code changes. Details, the reasons and the alternatives are in [`Vendor/GlossaTypstCore/README.md`](Vendor/GlossaTypstCore/README.md).
 
 The Xcode project is `Glossa.xcodeproj` and the app it builds is **Glossa.app**. The `Glossa` scheme builds the sandboxed configuration and `Glossa Direct` the non-sandboxed one. The source folder is `Glossa/`. Xcode resolves the Swift Package Manager dependencies on the first build.
 
@@ -133,6 +136,8 @@ cd Tests/PDFZoomFitTests && swift test
 cd Tests/PDFCitationTests && swift test
 cd Tests/LegacyMigrationTests && swift test
 ```
+
+`Tests/TypstCoreTests` tests the Typst services the app owns and needs the Typst core built first (see above); the core's own tests live in `Vendor/GlossaTypstCore` (`cargo test --locked`, `swift test`).
 
 ## Privacy
 

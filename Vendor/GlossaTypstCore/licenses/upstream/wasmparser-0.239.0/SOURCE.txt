@@ -1,0 +1,12 @@
+Taken unchanged from the upstream repository bytecodealliance/wasm-tools at commit 35f8671bce74190ef0b00ce36c399b053b490374, the commit recorded in the
+published crate's .cargo_vcs_info.json. The published crate package does not contain these files.
+
+LICENSE-APACHE (10847 bytes)
+  https://raw.githubusercontent.com/bytecodealliance/wasm-tools/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-APACHE
+  sha256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
+LICENSE-Apache-2.0_WITH_LLVM-exception (12243 bytes)
+  https://raw.githubusercontent.com/bytecodealliance/wasm-tools/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-Apache-2.0_WITH_LLVM-exception
+  sha256 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5
+LICENSE-MIT (1023 bytes)
+  https://raw.githubusercontent.com/bytecodealliance/wasm-tools/35f8671bce74190ef0b00ce36c399b053b490374/LICENSE-MIT
+  sha256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3

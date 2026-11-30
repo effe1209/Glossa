@@ -888,6 +888,25 @@ extension MarkdownContent: TabDocument {
 
     func finishPendingWrites() { documentManager.finishPendingWrites() }
 
+    func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool {
+        guard let currentOwner = context.owner() else { return false }
+        let allowed = await currentOwner.confirmSaveOverExternalChangeInBackground(self, session: context.session, selectingForClose: true, whileApproved: whileApproved)
+        guard whileApproved() else { return false }
+        guard allowed else { return !isDirty }
+        guard currentOwner.confirmReplacingInvalidUTF8(self), whileApproved() else { return false }
+        let completion = await documentManager.saveWithCompletion()
+        guard let currentOwner = context.owner() else { return false }
+        currentOwner.publishSavedDocumentIdentity(context.session)
+        if completion.didWrite, completion.isCurrent {
+            if whileApproved() { presentEncodingDowngradeNoteIfNeeded() }
+            noteWasSaved()
+        } else if completion.isCurrent, whileApproved() {
+            context.reveal()
+            currentOwner.postTransientToast(completion.failureReason.map { "Save failed. \($0)" } ?? "Save failed. Your edits are still open.")
+        }
+        return completion.didWrite && !isDirty
+    }
+
     func saveAsSync(to url: URL, isSecurityScoped: Bool) -> Bool {
         reconcileLiveText()
         let saved = documentManager.saveAsSync(to: url, isSecurityScoped: isSecurityScoped)

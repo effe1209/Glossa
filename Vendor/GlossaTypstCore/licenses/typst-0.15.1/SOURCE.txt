@@ -1,0 +1,13 @@
+These two files are the LICENSE and NOTICE of Typst 0.15.1, reproduced unchanged.
+The published typst* crates on crates.io do not contain them, so they were taken from the
+repository at the release tag:
+
+  https://raw.githubusercontent.com/typst/typst/v0.15.1/LICENSE
+  https://raw.githubusercontent.com/typst/typst/v0.15.1/NOTICE
+
+sha256:
+62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a  LICENSE
+1778244777547c281b6f5fa9fc0c18ab21f8d4491c803f64e09046800f5fcb26  NOTICE
+
+When Typst is upgraded, replace them with the files of the new tag and run
+scripts/generate-third-party-notices.py.

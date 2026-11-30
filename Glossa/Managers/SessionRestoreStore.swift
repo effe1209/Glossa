@@ -38,6 +38,12 @@ struct RestoreTab: Codable, Equatable {
     /// Security-scoped bookmark (`.withSecurityScope`) captured while the document
     /// was open, or `nil` in a non-sandboxed build / when the OS won't vend one.
     var bookmark: Data?
+
+    /// What kind of document the tab holds, for a type that can't be told from its
+    /// path alone. `nil` for every tab saved so far, and still `nil` for PDF,
+    /// Markdown and EPUB, whose type is read from the extension: absent means the
+    /// behavior before this field existed, and an old session decodes unchanged.
+    var kind: String?
 }
 
 /// One window's restorable session: the ordered file-backed tabs plus which of

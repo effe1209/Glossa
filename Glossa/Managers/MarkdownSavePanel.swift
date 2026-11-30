@@ -22,11 +22,16 @@ enum MarkdownSavePanel {
     /// a `notes.markdown` default is preserved, while an extensionless `Untitled`
     /// becomes `Untitled.md`. Allowed types come from `URL.glossaMarkdownExtensions`,
     /// the single authority, so they can't drift from the open gate.
-    static func runModal(defaultName: String) -> URL? {
+    ///
+    /// `allowedTypes` is for a caller that saves something other than Markdown
+    /// through the same panel: it replaces the allowed types, and the name gets the
+    /// first of their extensions instead of `.md`. Left `nil`, nothing changes.
+    static func runModal(defaultName: String, allowedTypes: [UTType]? = nil) -> URL? {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = allowedContentTypes
+        panel.allowedContentTypes = allowedTypes ?? allowedContentTypes
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = markdownFileName(for: defaultName)
+        panel.nameFieldStringValue = allowedTypes.map { fileName(for: defaultName, allowedTypes: $0) }
+            ?? markdownFileName(for: defaultName)
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         return url
     }
@@ -42,5 +47,15 @@ enum MarkdownSavePanel {
         let lower = name.lowercased()
         let hasMarkdownExt = URL.glossaMarkdownExtensions.contains { lower.hasSuffix(".\($0)") }
         return hasMarkdownExt ? name : "\(name).md"
+    }
+
+    /// Appends the first extension of `allowedTypes` to `name` unless it already ends
+    /// in any of them. No types (any file may be saved) leaves the name as it is.
+    static func fileName(for name: String, allowedTypes: [UTType]) -> String {
+        let extensions = allowedTypes.flatMap { $0.tags[.filenameExtension] ?? [] }
+        let lower = name.lowercased()
+        guard let first = extensions.first,
+              !extensions.contains(where: { lower.hasSuffix(".\($0.lowercased())") }) else { return name }
+        return "\(name).\(first)"
     }
 }

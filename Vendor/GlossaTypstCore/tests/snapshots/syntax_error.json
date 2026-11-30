@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "unclosed delimiter",
+      "location": {
+        "file": "main.typ",
+        "package": null,
+        "start": 17,
+        "end": 18
+      },
+      "hints": [],
+      "trace": []
+    }
+  ]
+}
