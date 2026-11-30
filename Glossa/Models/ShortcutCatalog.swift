@@ -78,7 +78,7 @@ enum ShortcutCatalog {
         ShortcutAction(id: "newWindow", title: "New Window", category: .file, defaultShortcut: ShortcutModel(key: "n", shift: true)),
         ShortcutAction(id: "openFile", title: "Open", category: .file, defaultShortcut: ShortcutModel(key: "o")),
         ShortcutAction(id: "closeTab", title: "Close Tab", category: .file, defaultShortcut: ShortcutModel(key: "w")),
-        ShortcutAction(id: "save", title: "Save", category: .file, defaultShortcut: ShortcutModel(key: "s"), scope: .pdfAndMarkdown),
+        ShortcutAction(id: "save", title: "Save", category: .file, defaultShortcut: ShortcutModel(key: "s")),
         ShortcutAction(id: "saveAs", title: "Save As", category: .file, defaultShortcut: ShortcutModel(key: "s", shift: true)),
         ShortcutAction(id: "print", title: "Print", category: .file, defaultShortcut: ShortcutModel(key: "p")),
 

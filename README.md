@@ -15,7 +15,7 @@
 
 ---
 
-Glossa is a native macOS app for reading and annotating PDFs and EPUB books and for writing Markdown notes, all in the same tabs and windows. It is built with SwiftUI and AppKit, using PDFKit for PDFs, TextKit 2 for Markdown and TextKit 1 for EPUB. Every tool stays out of sight until you reach for it.
+Glossa is a native macOS app for reading and annotating PDFs and EPUB books and for writing Markdown notes and Typst documents, all in the same tabs and windows. It is built with SwiftUI and AppKit, using PDFKit for PDFs, TextKit 2 for Markdown and TextKit 1 for EPUB. Every tool stays out of sight until you reach for it.
 
 It is meant for people who work from documents: you read a paper, mark the passages that matter, and write your notes next to it without switching apps.
 
@@ -51,6 +51,15 @@ It is meant for people who work from documents: you read a paper, mark the passa
 - **Wiki-links**: `[[Note]]`, `[[Note|Alias]]` and `[[Note#Heading]]` open the note, PDF or book they name.
 - **Plain files**: `.md` and `.markdown` anywhere on your Mac; pasted images go to an `attachments` folder beside the note.
 - **Outline, Find and Replace, zoom, print, page width**: a heading outline, Find and Replace (⌥⌘F), and an adjustable page width in Settings → Notes.
+
+### Typst editor
+
+- **Source and preview**: a `.typ` file opens in a tab with the source on one side and the compiled PDF on the other. Choose Source Only, Source and Preview or Preview Only from the toolbar.
+- **Compile**: Typst compiles in the app, with no Typst installation needed. It runs as you type and on demand with Compile (⌘B), and the toolbar shows how the last compilation went.
+- **Previous preview stays on screen**: while a new version is drawn, and after a failed compile, the last good preview stays visible and is marked as out of date.
+- **Problems**: errors and warnings are listed in a bar under the editor, with Next and Previous Problem and a click to jump to the line in the source.
+- **Zoom and position**: the preview has zoom controls and keeps your page and position across updates.
+- **New and saved files**: New Typst on the start screen or File ▸ New Typst Document opens an empty document; Save and Save As work as for Markdown, and your Typst tabs reopen on relaunch, each where you left off.
 
 ### Markup tools and palettes
 

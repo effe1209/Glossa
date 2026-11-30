@@ -65,10 +65,10 @@ struct TypstDiagnosticsBar: View {
         HStack(spacing: 10) {
             Label("\(store.errorCount)", systemImage: "xmark.octagon.fill")
                 .foregroundStyle(store.errorCount > 0 ? Color.red : Color.secondary)
-                .accessibilityLabel("\(store.errorCount) errors")
+                .accessibilityLabel(store.errorCount == 1 ? "1 error" : "\(store.errorCount) errors")
             Label("\(store.warningCount)", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(store.warningCount > 0 ? Color.yellow : Color.secondary)
-                .accessibilityLabel("\(store.warningCount) warnings")
+                .accessibilityLabel(store.warningCount == 1 ? "1 warning" : "\(store.warningCount) warnings")
         }
         .monospacedDigit()
     }
