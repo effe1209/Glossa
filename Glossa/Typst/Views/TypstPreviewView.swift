@@ -11,7 +11,27 @@ import AppKit
 import PDFKit
 import SwiftUI
 
-extension StablePDFView: TypstPreviewSurface {}
+extension StablePDFView: TypstPreviewSurface {
+    private static let frozenTag = NSUserInterfaceItemIdentifier("typst.frozenFrame")
+
+    func freezeFrame() {
+        guard let host = superview, frozenFrame == nil,
+              let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        cacheDisplay(in: bounds, to: rep)
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(rep)
+        let overlay = NSImageView(frame: frame)
+        overlay.identifier = Self.frozenTag
+        overlay.image = image
+        overlay.imageScaling = .scaleAxesIndependently
+        overlay.autoresizingMask = [.width, .height]
+        host.addSubview(overlay, positioned: .above, relativeTo: self)
+    }
+
+    func thawFrame() { frozenFrame?.removeFromSuperview() }
+
+    private var frozenFrame: NSView? { superview?.subviews.first { $0.identifier == Self.frozenTag } }
+}
 
 /// Holds the PDF host and keeps it to its own frame. The host is opaque and paints its whole area; on its
 /// own, beside the editor, it left the editor undrawn.

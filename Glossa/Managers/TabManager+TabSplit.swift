@@ -127,9 +127,12 @@ extension TabManager {
         openFilePicker(onCancel: { [weak self] in self?.splitAwaitsPartner = false })
     }
 
-    func splitNewMarkdown() {
+    func splitNewMarkdown() { splitNewDocument(.markdown) }
+
+    /// A blank document of `kind` as the second pane of a side-by-side window.
+    func splitNewDocument(_ kind: NewDocumentKind) {
         awaitSplitPartner()
-        newMarkdownDocument()
+        kind.create(in: self)
     }
 
     func splitOpenRecent(_ recent: RecentFile, from recents: RecentFilesManager) {
@@ -201,3 +204,6 @@ extension TabManager {
         if opened { showSplit(active: anchor, partner: active) }
     }
 }
+
+/// `NewDocumentKind` starts a blank document through the manager's own commands.
+extension TabManager: NewDocumentCreating {}

@@ -172,14 +172,14 @@ struct GlossaApp: App {
         .keyboardShortcut(for: "newTab")
         .disabled(focusedTabManager == nil)
 
-        Button("New Markdown Document") {
-            focusedTabManager?.newMarkdownDocument()
+        Button(NewDocumentKind.markdown.menuTitle) {
+            focusedTabManager.map { NewDocumentKind.markdown.create(in: $0) }
         }
         .keyboardShortcut(for: "newMarkdownDocument")
         .disabled(focusedTabManager == nil)
 
-        Button("New Typst Document") {
-            focusedTabManager?.newTypstDocument()
+        Button(NewDocumentKind.typst.menuTitle) {
+            focusedTabManager.map { NewDocumentKind.typst.create(in: $0) }
         }
         .disabled(focusedTabManager == nil)
 

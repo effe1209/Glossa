@@ -38,7 +38,9 @@ struct SplitPartnerChooserView: View {
                 }
                 HStack(spacing: DesignTokens.spacingMD) {
                     actionButton("Open File…", systemImage: "folder") { tabManager.splitOpenFile() }
-                    actionButton("New Markdown", systemImage: "square.and.pencil") { tabManager.splitNewMarkdown() }
+                    ForEach(NewDocumentKind.allCases, id: \.self) { kind in
+                        actionButton(kind.buttonTitle, systemImage: kind.systemImage) { tabManager.splitNewDocument(kind) }
+                    }
                 }
                 let recents = Array(recentFilesManager.recentFiles.prefix(5))
                 if !recents.isEmpty {

@@ -303,7 +303,7 @@ struct PDFTabView: View {
 
     /// The window's blank-tab state — content-NEUTRAL: an empty tab can become
     /// a PDF or a Markdown document (the picker and the drop target both accept
-    /// both), and it can start a fresh Markdown document in place (⌘⇧N's action).
+    /// both), and it can start a fresh Markdown or Typst document in place.
     private var emptyState: some View {
         VStack(spacing: DesignTokens.spacingLG) {
             Image(systemName: "doc.text")
@@ -324,17 +324,19 @@ struct PDFTabView: View {
                 .padding(.vertical, DesignTokens.spacingSM)
                 .glossaLiquidGlassPanel(.primaryButton)
 
-                Button("New Markdown") {
-                    tabManager.newMarkdownDocument()
+                ForEach(NewDocumentKind.allCases, id: \.self) { kind in
+                    Button(kind.buttonTitle) {
+                        kind.create(in: tabManager)
+                    }
+                    .buttonStyle(.plain)
+                    .glossaClickCursor()
+                    .padding(.horizontal, DesignTokens.spacingMD)
+                    .padding(.vertical, DesignTokens.spacingSM)
+                    .glossaLiquidGlassPanel(.primaryButton)
                 }
-                .buttonStyle(.plain)
-                .glossaClickCursor()
-                .padding(.horizontal, DesignTokens.spacingMD)
-                .padding(.vertical, DesignTokens.spacingSM)
-                .glossaLiquidGlassPanel(.primaryButton)
             }
 
-            Text("or drag and drop a PDF, EPUB or Markdown file here")
+            Text("or drag and drop a PDF, EPUB, Markdown or Typst file here")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }

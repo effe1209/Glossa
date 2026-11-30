@@ -46,6 +46,45 @@ private final class Surface {
 @MainActor
 final class TypstPreviewCoordinatorTests: XCTestCase {
 
+    // MARK: Previous frame stays up while a swap is drawn
+
+    private func frozenOverlays(_ surface: Surface) -> Int {
+        surface.host.subviews.filter { $0 !== surface.view && $0 is NSImageView }.count
+    }
+
+    func testTheFirstDocumentIsNotCovered() async {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        XCTAssertEqual(frozenOverlays(surface), 0)
+    }
+
+    func testASwapKeepsThePreviousFrameOverTheViewThenReleasesIt() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 2)
+        XCTAssertEqual(frozenOverlays(surface), 1)
+        try await Task.sleep(for: TypstPreviewCoordinator.frameHold + .milliseconds(300))
+        XCTAssertEqual(frozenOverlays(surface), 0)
+    }
+
+    func testBackToBackSwapsKeepOneFrameAndReleaseItOnce() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        for generation in 2...5 {
+            await coordinator.show(pdf: makePDF(pages: generation), generation: generation)
+            XCTAssertEqual(frozenOverlays(surface), 1)
+        }
+        try await Task.sleep(for: TypstPreviewCoordinator.frameHold + .milliseconds(300))
+        XCTAssertEqual(frozenOverlays(surface), 0)
+        XCTAssertEqual(coordinator.pageCount, 5)
+    }
+
     // MARK: States and ordering
 
     func testItStartsEmpty() {

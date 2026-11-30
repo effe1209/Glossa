@@ -26,6 +26,16 @@ protocol TypstPreviewSurface: AnyObject {
     var maxScaleFactor: CGFloat { get set }
     var readerDestination: PDFDestination? { get }
     func land(on destination: PDFDestination)
+    /// Puts a picture of what is on screen over the view, so a document swap never shows the view's
+    /// empty background while the new pages are drawn.
+    func freezeFrame()
+    /// Takes that picture away once the new pages are on screen.
+    func thawFrame()
+}
+
+extension TypstPreviewSurface {
+    func freezeFrame() {}
+    func thawFrame() {}
 }
 
 /// Where the reader is in the preview.
@@ -250,6 +260,23 @@ final class TypstPreviewCoordinator {
         zoomRevision += 1
     }
 
+    /// How long the previous frame stays over the view after a swap: PDFKit draws the new pages a few
+    /// frames later, and until then the view shows its dark background.
+    static let frameHold: Duration = .milliseconds(250)
+    @ObservationIgnored private var thawTask: Task<Void, Never>?
+
+    private func holdPreviousFrame(on view: any TypstPreviewSurface) {
+        // Already holding one: the view underneath is the unfinished swap, the held picture is the good one.
+        if thawTask == nil { view.freezeFrame() }
+        thawTask?.cancel()
+        thawTask = Task { [weak self, weak view] in
+            try? await Task.sleep(for: Self.frameHold)
+            guard !Task.isCancelled else { return }
+            view?.thawFrame()
+            self?.thawTask = nil
+        }
+    }
+
     /// Swaps the document and puts the reader back where they were: the same page, clamped to the
     /// new page count, at the same point. A page that no longer exists lands on the top of the last
     /// one.
@@ -261,6 +288,7 @@ final class TypstPreviewCoordinator {
             if index != NSNotFound { anchor = (index, destination.point) }
         }
         let isFirstDocument = view.document == nil
+        if !isFirstDocument { holdPreviousFrame(on: view) }
         view.document = new
         applyScaleLimits(to: view)
         if isFirstDocument {
