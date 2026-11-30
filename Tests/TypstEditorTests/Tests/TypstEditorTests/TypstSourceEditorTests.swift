@@ -1,0 +1,159 @@
+import AppKit
+import XCTest
+@testable import TypstEditor
+
+@MainActor
+final class TypstSourceEditorTests: XCTestCase {
+    @MainActor
+    private struct Rig {
+        let buffer: TypstBuffer
+        let controller: TypstSourceEditorController
+        let scrollView: NSScrollView
+        var textView: NSTextView { controller.textView! }
+
+        init(text: String = "", size: NSSize = NSSize(width: 500, height: 300)) {
+            buffer = TypstBuffer(text: text, fidelity: .utf8LF)
+            controller = TypstSourceEditorController(buffer: buffer)
+            scrollView = controller.makeScrollView()
+            scrollView.frame = NSRect(origin: .zero, size: size)
+            scrollView.layoutSubtreeIfNeeded()
+            refresh()
+        }
+
+        func refresh(reveal: SourceLineReveal = SourceLineReveal(line: 0, token: 0)) {
+            controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0,
+                              appearanceName: nil, reveal: reveal)
+        }
+    }
+
+    private func type(_ string: String, into rig: Rig, at location: Int? = nil) {
+        let view = rig.textView
+        let at = location ?? (view.string as NSString).length
+        view.insertText(string, replacementRange: NSRange(location: at, length: 0))
+    }
+
+    func testTheViewStartsOnTheBuffersText() {
+        let rig = Rig(text: "= Title\nbody\n")
+        XCTAssertEqual(rig.textView.string, "= Title\nbody\n")
+        XCTAssertFalse(rig.buffer.isDirty)
+    }
+
+    func testItIsPlainMonospacedSourceWithNoAutomaticRewriting() {
+        let rig = Rig()
+        let view = rig.textView
+        XCTAssertFalse(view.isRichText)
+        XCTAssertTrue(view.allowsUndo)
+        XCTAssertFalse(view.isAutomaticQuoteSubstitutionEnabled)
+        XCTAssertFalse(view.isAutomaticDashSubstitutionEnabled)
+        XCTAssertFalse(view.isAutomaticTextReplacementEnabled)
+        XCTAssertFalse(view.isAutomaticSpellingCorrectionEnabled)
+        XCTAssertFalse(view.isAutomaticLinkDetectionEnabled)
+        XCTAssertFalse(view.isContinuousSpellCheckingEnabled)
+        XCTAssertTrue(view.font?.isFixedPitch ?? false)
+        XCTAssertNotNil(view.textLayoutManager, "stays on TextKit 2")
+    }
+
+    func testTypingReachesTheBuffer() {
+        let rig = Rig(text: "abc")
+        type("def", into: rig)
+        XCTAssertEqual(rig.buffer.text, "abcdef")
+        XCTAssertTrue(rig.buffer.isDirty)
+    }
+
+    func testTypedQuotesAndDashesStayLiteral() {
+        let rig = Rig()
+        type("\"a\" -- b", into: rig)
+        XCTAssertEqual(rig.buffer.text, "\"a\" -- b")
+    }
+
+    func testUndoAndRedoGoThroughTheBuffersOwnManager() {
+        let rig = Rig(text: "abc")
+        XCTAssertTrue(rig.controller.undoManager(for: rig.textView) === rig.buffer.undo.manager)
+        XCTAssertTrue(rig.textView.undoManager === rig.buffer.undo.manager)
+
+        type("def", into: rig)
+        let manager = rig.buffer.undo.manager
+        XCTAssertTrue(manager.canUndo)
+        manager.undo()
+        XCTAssertEqual(rig.textView.string, "abc")
+        XCTAssertEqual(rig.buffer.text, "abc")
+        XCTAssertFalse(rig.buffer.isDirty, "undo back to the saved text is clean again")
+        XCTAssertTrue(manager.canRedo)
+        manager.redo()
+        XCTAssertEqual(rig.buffer.text, "abcdef")
+        XCTAssertTrue(rig.buffer.isDirty)
+    }
+
+    func testAnOutsideChangeReachesTheViewAndKeepsTheCursorInRange() {
+        let rig = Rig(text: "0123456789")
+        rig.textView.setSelectedRange(NSRange(location: 8, length: 0))
+        rig.buffer.replaceText("abc")
+        rig.refresh()
+        XCTAssertEqual(rig.textView.string, "abc")
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 3, length: 0))
+    }
+
+    func testAnUpdateWithUnchangedTextLeavesSelectionAlone() {
+        let rig = Rig(text: "0123456789")
+        rig.textView.setSelectedRange(NSRange(location: 2, length: 3))
+        rig.refresh()
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 2, length: 3))
+    }
+
+    func testThePastedLineEndingsAreNormalizedInTheBufferNotTheFile() {
+        let rig = Rig()
+        rig.buffer.replaceText("a\r\nb")
+        XCTAssertEqual(rig.buffer.text, "a\nb")
+        rig.refresh()
+        XCTAssertEqual(rig.textView.string, "a\nb")
+    }
+
+    // MARK: Reveal
+
+    private var longText: String { (0..<200).map { "line \($0)\n" }.joined() }
+
+    func testRevealPutsTheCursorOnTheLineAndScrollsToIt() {
+        let rig = Rig(text: longText)
+        let start = (longText as NSString).range(of: "line 100\n").location
+        rig.refresh(reveal: SourceLineReveal(line: 100, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: start, length: 0))
+        XCTAssertGreaterThan(rig.scrollView.contentView.bounds.origin.y, 100,
+                             "the view scrolled down to the line")
+    }
+
+    func testRevealOfTheSameLineNeedsANewToken() {
+        let rig = Rig(text: longText)
+        rig.refresh(reveal: SourceLineReveal(line: 100, token: 1))
+        rig.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        rig.refresh(reveal: SourceLineReveal(line: 100, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange().location, 0, "same token: not asked again")
+        rig.refresh(reveal: SourceLineReveal(line: 100, token: 2))
+        XCTAssertGreaterThan(rig.textView.selectedRange().location, 0)
+    }
+
+    func testRevealBeyondTheEndLandsOnTheLastLine() {
+        let rig = Rig(text: "one\ntwo\nthree")
+        rig.refresh(reveal: SourceLineReveal(line: 99, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 8, length: 0))
+    }
+
+    func testRevealBeyondTheEndOfATextEndingInANewlineLandsOnItsLastLine() {
+        let rig = Rig(text: "a\nb\n")
+        rig.refresh(reveal: SourceLineReveal(line: 99, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 2, length: 0))
+    }
+
+    func testRevealInAnEmptyBufferDoesNotCrash() {
+        let rig = Rig(text: "")
+        rig.refresh(reveal: SourceLineReveal(line: 3, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 0, length: 0))
+    }
+
+    func testRevealOfTheFirstLine() {
+        let rig = Rig(text: longText)
+        rig.textView.setSelectedRange(NSRange(location: 50, length: 0))
+        rig.refresh(reveal: SourceLineReveal(line: 0, token: 1))
+        XCTAssertEqual(rig.textView.selectedRange(), NSRange(location: 0, length: 0))
+        XCTAssertEqual(rig.scrollView.contentView.bounds.origin.y, 0, accuracy: 0.5)
+    }
+}

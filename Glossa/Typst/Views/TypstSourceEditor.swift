@@ -1,0 +1,160 @@
+//
+//  TypstSourceEditor.swift
+//  Glossa
+//
+//  The source pane of a Typst tab: a plain `NSTextView` (TextKit 2, from
+//  `scrollableTextView()`) in a monospaced font, editing a `TypstBuffer`. Its undo is the
+//  buffer's own `UndoManager`, so the Edit menu and the text view can never drive two stacks.
+//  Highlighting, diagnostic underlines, indentation and Find build on it later (M4).
+//
+//  Evolved from the Markdown split view's source editor, which stays untouched. Reveal requests
+//  reuse `SourceLineReveal`.
+//
+
+import AppKit
+import SwiftUI
+
+/// The AppKit half of the editor, kept free of SwiftUI so it can be driven in tests.
+@MainActor
+final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
+    let buffer: TypstBuffer
+    private(set) weak var textView: NSTextView?
+    private var lastRevealToken = 0
+    private let undoObservers = ObserverBag()
+
+    init(buffer: TypstBuffer) {
+        self.buffer = buffer
+        super.init()
+        // Undo and Redo rewrite the text without always reaching `textDidChange`, so the buffer
+        // follows the manager itself: whatever the route, it holds what the view shows.
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            undoObservers.add(NotificationCenter.default.addObserver(
+                forName: name, object: buffer.undo.manager, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncBufferFromView() }
+            })
+        }
+    }
+
+    func makeScrollView() -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.hasVerticalScroller = true
+        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        textView.delegate = self
+        textView.isRichText = false
+        textView.allowsUndo = true
+        // Source code: no typographic substitutions, no spelling or text-replacement rewriting.
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.textContainerInset = NSSize(width: 18, height: 12)
+        textView.drawsBackground = true
+        textView.backgroundColor = .textBackgroundColor
+        textView.textColor = .labelColor
+        textView.string = buffer.text
+        self.textView = textView
+        return scrollView
+    }
+
+    /// Brings the view up to date with the buffer and the chrome around it.
+    func update(_ scrollView: NSScrollView, text: String, fontSize: CGFloat, topInset: CGFloat,
+                appearanceName: NSAppearance.Name?, reveal: SourceLineReveal) {
+        guard let textView else { return }
+        scrollView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
+        scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        let font = NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 1), weight: .regular)
+        if textView.font != font { textView.font = font }
+        // An outside change (a reload) reaches the view; the view's own edits already match.
+        if textView.string != text {
+            let selection = textView.selectedRange()
+            textView.string = text
+            textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+        }
+        if reveal.token != lastRevealToken {
+            lastRevealToken = reveal.token
+            self.reveal(line: reveal.line, in: scrollView)
+        }
+    }
+
+    // MARK: NSTextViewDelegate
+
+    func textDidChange(_ notification: Notification) { syncBufferFromView() }
+
+    private func syncBufferFromView() {
+        guard let textView else { return }
+        buffer.replaceText(textView.string)
+    }
+
+    /// The buffer's own manager: Undo and Redo from any route reach the same stack.
+    func undoManager(for view: NSTextView) -> UndoManager? { buffer.undo.manager }
+
+    // MARK: Reveal
+
+    /// Zero-based `line` made the selection, centred in the view, and flashed.
+    func reveal(line: Int, in scrollView: NSScrollView) {
+        guard let textView else { return }
+        let string = textView.string as NSString
+        var location = 0
+        for _ in 0..<max(0, line) {
+            guard location < string.length else { break }
+            location = NSMaxRange(string.lineRange(for: NSRange(location: location, length: 0)))
+        }
+        location = min(location, max(0, string.length - 1))
+        let range = string.length == 0
+            ? NSRange(location: 0, length: 0)
+            : string.lineRange(for: NSRange(location: location, length: 0))
+        textView.setSelectedRange(NSRange(location: range.location, length: 0))
+        if let midY = lineMidY(of: range, in: textView) {
+            let visible = scrollView.contentView.bounds.height
+            let y = max(0, midY + textView.textContainerInset.height - visible / 2)
+            scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: y - scrollView.contentInsets.top))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        } else {
+            textView.scrollRangeToVisible(range)
+        }
+        if range.length > 0 { textView.showFindIndicator(for: range) }
+    }
+
+    /// The vertical middle of a line's layout, read through TextKit 2 so the view stays on it.
+    private func lineMidY(of range: NSRange, in textView: NSTextView) -> CGFloat? {
+        guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: range.location) else { return nil }
+        layout.ensureLayout(for: NSTextRange(location: start))
+        return layout.textLayoutFragment(for: start)?.layoutFragmentFrame.midY
+    }
+}
+
+/// `text` is the buffer's text as the parent view read it, so a change to the buffer re-runs the
+/// parent's body and reaches this view. The controller is made for one buffer: the parent mounts
+/// the editor with an identity tied to its tab's content.
+/// Removes its observers when the controller goes away, from any thread.
+private final class ObserverBag: @unchecked Sendable {
+    private var tokens: [NSObjectProtocol] = []
+    func add(_ token: NSObjectProtocol) { tokens.append(token) }
+    deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+}
+
+struct TypstSourceEditor: NSViewRepresentable {
+    let buffer: TypstBuffer
+    let text: String
+    let fontSize: CGFloat
+    let topInset: CGFloat
+    let appearanceName: NSAppearance.Name?
+    let reveal: SourceLineReveal
+
+    func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
+
+    func makeNSView(context: Context) -> NSScrollView { context.coordinator.makeScrollView() }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.update(scrollView, text: text, fontSize: fontSize, topInset: topInset,
+                                   appearanceName: appearanceName, reveal: reveal)
+    }
+}
