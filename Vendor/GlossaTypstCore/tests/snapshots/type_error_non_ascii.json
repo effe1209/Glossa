@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "cannot add integer and string",
+      "location": {
+        "file": "main.typ",
+        "package": null,
+        "start": 25,
+        "end": 32
+      },
+      "hints": [],
+      "trace": []
+    }
+  ]
+}

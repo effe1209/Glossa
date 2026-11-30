@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "file not found (searched at <root>/assets/nope.png)",
+      "location": {
+        "file": "main.typ",
+        "package": null,
+        "start": 7,
+        "end": 24
+      },
+      "hints": [],
+      "trace": []
+    }
+  ]
+}

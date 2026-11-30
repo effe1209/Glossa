@@ -1,0 +1,8 @@
+# Typst 0.15.1 needs Rust 1.92 or newer; the build is pinned to exactly that so it is
+# the same for everyone. The scripts in scripts/ only check for it and never install it unless given
+# --install-toolchain (see scripts/toolchain.sh). Beware: a bare `cargo` typed in this directory makes
+# rustup install it by itself, unless RUSTUP_AUTO_INSTALL=0 is set in your environment.
+[toolchain]
+channel = "1.92.0"
+profile = "minimal"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

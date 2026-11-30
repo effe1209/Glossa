@@ -1,0 +1,4 @@
+module GlossaTypstCore {
+    header "glossa_typst_core.h"
+    export *
+}

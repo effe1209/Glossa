@@ -1,0 +1,5 @@
+# Build output. The xcframework is rebuilt from source by script, never versioned
+# (a universal static library is ~116 MB).
+/target/
+/build/
+*.xcframework

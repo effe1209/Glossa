@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "cannot add integer and string",
+      "location": {
+        "file": "chapters/one.typ",
+        "package": null,
+        "start": 26,
+        "end": 35
+      },
+      "hints": [],
+      "trace": [
+        {
+          "message": "while including `chapters/one.typ`",
+          "location": {
+            "file": "main.typ",
+            "package": null,
+            "start": 8,
+            "end": 34
+          }
+        }
+      ]
+    }
+  ]
+}
