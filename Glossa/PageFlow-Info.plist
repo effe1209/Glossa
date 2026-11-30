@@ -59,6 +59,26 @@
 				<string>org.idpf.epub-container</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>typ</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Typst Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>io.github.effe1209.Glossa.typst-source</string>
+				<!-- The placeholder type some other apps (TeXShop) import for .typ. On a Mac where the
+				     extension resolves to it, a claim on our own type alone would not match the file.
+				     Claiming it needs no declaration of ours; without that app it is simply unused. -->
+				<string>com.unknown.typ</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -90,6 +110,26 @@
 	</dict>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Typst Document</string>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.effe1209.Glossa.typst-source</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>typ</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
 		<dict>

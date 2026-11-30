@@ -81,7 +81,7 @@ Criteri della specifica:
 | D3 | Una scheda = un workspace; i file del progetto non diventano schede Glossa | Approvata |
 | D4 | Anteprima su `StablePDFView` senza annotazioni | Approvata |
 | D5 | Nessun file scritto nella cartella dell'utente senza azione esplicita (preferenza «esporta al salvataggio») | Approvata |
-| D6 | UTI di `.typ` | **Dichiarazione esportata con ID proprio**, conforme a `public.plain-text`, estensione `typ` (ID esatto da fissare in T3.2, nello spazio `io.github.effe1209.Glossa.*`). Verifica fatta: su questo Mac `mdls` dà `com.unknown.typ` (segnaposto dinamico) e nessuna app registrata dichiara l'estensione `.typ` (solo TeXShop `.texshop`) |
+| D6 | UTI di `.typ` | **Dichiarazione esportata con ID proprio, rivista in D6' (sezione 15): il tipo di documento rivendica anche `com.unknown.typ`.** Base originale: dichiarazione esportata con ID proprio, conforme a `public.plain-text`, estensione `typ` (ID esatto da fissare in T3.2, nello spazio `io.github.effe1209.Glossa.*`). Verifica fatta: su questo Mac `mdls` dà `com.unknown.typ`. **Correzione del 30 novembre 2026 (T3.2):** non è un segnaposto dinamico e un'app lo dichiara: TeXShop (`/Applications/TeX/TeXShop.app`) *importa* `com.unknown.typ` con tag `.typ` (conforme a `public.text`), quindi la frase «nessuna app registrata dichiara `.typ`» era sbagliata. Vedi il report di T3.2 |
 | D7 | Download automatico dei pacchetti `@preview` | Attivo di default, visibile e disattivabile |
 | D8 | Target XCTest/XCUITest in Xcode | No: restare su SwiftPM + harness QA; riconsiderare in M10 |
 
@@ -136,3 +136,14 @@ Verifiche (arm64 e x86_64, `ENABLE_USER_SCRIPT_SANDBOXING = YES`):
 ## 14. Testi di licenza upstream scaricati (30 novembre 2026)
 
 Con l'approvazione del maintainer sono stati scaricati, ai commit esatti dei crate, 9 file di licenza di `krilla`/`krilla-svg`, `roman-numerals-rs`, `wasmi` (×4) e `wasmparser` e gli header dei 48 file di pattern di `hypher`, in `Vendor/GlossaTypstCore/licenses/upstream/` (con `SOURCE.txt`: repository, commit, URL, sha256). Le note includono ora 177 testi distinti e un solo crate senza alcun testo, `glidesort`, che upstream non ha un file di licenza. Restano da valutare legalmente i punti elencati in `THIRD-PARTY-LICENSES.md`. I numeri della sezione 12 (172 testi, 9 crate senza testo) sono lo stato precedente.
+
+## 15. Revisione di D6 (30 novembre 2026): D6' approvata
+
+**Motivo.** La verifica originale di D6 era sbagliata: TeXShop importa `com.unknown.typ` con tag `.typ`. Su questo Mac `UTType(filenameExtension: "typ")` restituisce quel tipo e il nostro UTI esportato viene dopo (`types(tag:)` → `["com.unknown.typ", "io.github.effe1209.glossa.typst-source"]`).
+
+**Esperimenti** (app finte con estensione inventata `zzqd6`, un'app «Foreign» che importa `com.unknown.zzqd6` come TeXShop, registrate in LaunchServices e poi deregistrate e rimosse; LaunchServices non propone app in `/private/tmp`, quindi le app di prova stavano in una cartella normale):
+- Con un UTI esportato proprio, con tag dell'estensione, e un claim su quel solo UTI, Glossa risolve per prima e diventa predefinita (A, C, D, F identici). Nella realtà questo **non** è successo: l'ordine sul Mac è invertito, per un motivo che non ho potuto riprodurre (TeXShop sta in `/Applications`, e non posso installare lì).
+- Se l'estensione risolve al tipo dell'altra app (emulato togliendo il tag dal nostro tipo), un claim sul solo UTI proprio **non** rende Glossa un gestore (G1). Un claim che include anche l'UTI dell'altra app lo rende gestore e predefinito (G2).
+- Importare lo stesso UTI segnaposto e rivendicarlo (E) funziona, ma non serve un nome proprio.
+
+**D6' (approvata il 30 novembre 2026, applicata in T3.2).** Tenere l'UTI esportato `io.github.effe1209.Glossa.typst-source` (conforme a `public.plain-text`, tag `typ`) e far rivendicare al tipo di documento **entrambi** gli UTI: il nostro e `com.unknown.typ`. Così Glossa è un gestore valido qualunque dei due tipi risolva per un file `.typ`. Limiti: si appoggia al nome del segnaposto di TeXShop; app con un altro UTI segnaposto non sarebbero coperte; il predefinito resta una scelta dell'utente (Glossa e TeXShop hanno entrambe rango Default, e Glossa non lo imposta da sola).
