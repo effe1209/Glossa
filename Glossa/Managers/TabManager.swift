@@ -473,13 +473,14 @@ final class TabManager {
         // from the open gate / content router. `UTType(filenameExtension:)` can be
         // nil on a system without the type registered, so absent types are dropped.
         panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "epub")].compactMap { $0 }
+            + URL.glossaTypstExtensions.compactMap { UTType(filenameExtension: $0) }
             + URL.glossaMarkdownExtensions.compactMap {
             UTType(filenameExtension: $0)
         }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.message = "Select a PDF, EPUB or Markdown file to open"
+        panel.message = "Select a PDF, EPUB, Markdown or Typst file to open"
 
         openPanel = panel  // Set immediately to block concurrent calls
         presentOpenPanel(panel, retryCount: 0, onCancel: onCancel)

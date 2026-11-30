@@ -58,6 +58,17 @@ extension TabManager {
             )
         }
 
+        if let url, documentKind(for: url) == .typst {
+            guard let content = loadTypstContent(from: url, isSecurityScoped: isSecurityScoped) else { return nil }
+            let newTab = TabModel(title: url.deletingPathExtension().lastPathComponent)
+            tabs.append(newTab)
+            sessions[newTab.id] = TabSession.typst(id: newTab.id, content: content)
+            logger.debug("session.create.typst tab=\(newTab.id.uuidString, privacy: .public)")
+            activeTabID = newTab.id
+            applyOpenedDocument(tabID: newTab.id, url: url, isSecurityScoped: isSecurityScoped, title: content.documentTitle)
+            return nil
+        }
+
         let newTab = TabModel()
         tabs.append(newTab)
 
@@ -357,8 +368,42 @@ extension TabManager {
             return replaceActiveContentWithMarkdown(activeID, replacing: session, url: url, isSecurityScoped: isSecurityScoped)
         case .epub:
             return replaceActiveContentWithEPUB(activeID, replacing: session, url: url, isSecurityScoped: isSecurityScoped)
+        case .typst:
+            replaceActiveContentWithTypst(activeID, replacing: session, url: url, isSecurityScoped: isSecurityScoped)
         }
         return nil
+    }
+
+    /// Reads a Typst source into a fresh content, reporting why when it can't. The read
+    /// happens before any tab or session changes, so a failure leaves everything as it was.
+    /// The file is read on the main actor: a source file is small, and a cloud-only one
+    /// has already been downloaded by `openDocument`.
+    private func loadTypstContent(from url: URL, isSecurityScoped: Bool) -> TypstContent? {
+        do {
+            return try TypstContent(contentsOf: url, isSecurityScoped: isSecurityScoped)
+        } catch {
+            if case TypstBuffer.LoadError.notText = error {
+                closedTabStore.documentSettled(url)
+                postTransientToast("Couldn’t open “\(url.deletingPathExtension().lastPathComponent)”: it isn’t a text file")
+            } else {
+                reportOpenFailure(url)
+            }
+            return nil
+        }
+    }
+
+    /// Replaces the active tab's content with a Typst source loaded from `url`. Loads first;
+    /// only on success does it pass the prior content's unsaved-changes gate and swap, so a
+    /// failed load or a cancelled prompt leaves the existing tab untouched.
+    private func replaceActiveContentWithTypst(_ tabID: UUID, replacing oldSession: TabSession,
+                                               url: URL, isSecurityScoped: Bool) {
+        guard let content = loadTypstContent(from: url, isSecurityScoped: isSecurityScoped) else { return }
+        guard confirmDocumentClose(oldSession) else {
+            content.cleanup()  // release the scope the read took
+            return
+        }
+        swapSession(TabSession.typst(id: tabID, content: content), for: tabID, replacing: oldSession)
+        applyOpenedDocument(tabID: tabID, url: url, isSecurityScoped: isSecurityScoped, title: content.documentTitle)
     }
 
     /// Replaces the active tab's content with a Markdown document loaded from `url`.
@@ -773,7 +818,7 @@ extension TabManager {
             }
             return true
         }
-        if url.glossaIsEPUB {
+        if url.glossaIsEPUB || url.glossaIsTypst {
             openDocument(url: url, isSecurityScoped: false)
             return true
         }

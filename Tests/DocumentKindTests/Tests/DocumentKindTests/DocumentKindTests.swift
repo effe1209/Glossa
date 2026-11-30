@@ -22,8 +22,14 @@ final class DocumentKindTests: XCTestCase {
         }
     }
 
+    func testTypstExtensions() {
+        for name in ["a.typ", "a.TYP", "a.Typ", "/tmp/dir.with.dots/paper.typ"] {
+            XCTAssertEqual(kind(name), .typst, name)
+        }
+    }
+
     func testAnUnknownExtensionIsNeverAPDF() {
-        for name in ["a.typ", "a.txt", "a.docx", "a.pdf.txt", "a.md.bak", "a.epub.zip", "a.pdfx", "a.typst"] {
+        for name in ["a.txt", "a.docx", "a.pdf.txt", "a.md.bak", "a.epub.zip", "a.pdfx", "a.typst", "a.typ.bak", "a.tex"] {
             XCTAssertNil(kind(name), name)
         }
     }
@@ -38,31 +44,22 @@ final class DocumentKindTests: XCTestCase {
         XCTAssertEqual(kind("a.md.pdf"), .pdf)
         XCTAssertEqual(kind("a.pdf.md"), .markdown)
         XCTAssertEqual(kind("a.pdf.epub"), .epub)
+        XCTAssertEqual(kind("a.md.typ"), .typst)
+        XCTAssertEqual(kind("a.typ.md"), .markdown)
     }
 
     func testRemoteURLsAreClassifiedByTheirPathExtension() {
         XCTAssertEqual(DocumentKind(url: URL(string: "https://example.com/files/a.pdf")!), .pdf)
-        XCTAssertNil(DocumentKind(url: URL(string: "https://example.com/files/a.typ")!))
+        XCTAssertEqual(DocumentKind(url: URL(string: "https://example.com/files/a.typ")!), .typst)
+        XCTAssertNil(DocumentKind(url: URL(string: "https://example.com/files/a.html")!))
     }
 
     /// The open gate and the classifier must never drift: a URL is openable exactly
-    /// when it has a kind, with one deliberate, temporary exception. The gate has
-    /// accepted Typst sources since T3.1 while `DocumentKind` has no `.typst` until
-    /// T3.6 adds it; when it does, delete `typstIsGatedBeforeItIsClassified` and the
-    /// exception below, and this test goes back to a plain equality.
+    /// when it has a kind.
     func testClassificationAgreesWithTheOpenGate() {
-        let typstIsGatedBeforeItIsClassified = true
-        let extensions = ["pdf", "PDF", "md", "markdown", "MD", "epub", "EPUB", "typ", "TYP", "txt", "", "png", "html", "mdx"]
-        for ext in extensions {
+        for ext in ["pdf", "PDF", "md", "markdown", "MD", "epub", "EPUB", "typ", "TYP", "txt", "", "png", "html", "mdx", "typst"] {
             let url = URL(fileURLWithPath: ext.isEmpty ? "/tmp/file" : "/tmp/file.\(ext)")
-            let classified = DocumentKind(url: url) != nil || (typstIsGatedBeforeItIsClassified && url.glossaIsTypst)
-            XCTAssertEqual(classified, url.glossaIsOpenableDocument, ".\(ext)")
+            XCTAssertEqual(DocumentKind(url: url) != nil, url.glossaIsOpenableDocument, ".\(ext)")
         }
-        // The exception covers Typst and nothing else: with it off, only `.typ` disagrees.
-        let disagreeing = extensions.filter { ext in
-            let url = URL(fileURLWithPath: ext.isEmpty ? "/tmp/file" : "/tmp/file.\(ext)")
-            return (DocumentKind(url: url) != nil) != url.glossaIsOpenableDocument
-        }
-        XCTAssertEqual(Set(disagreeing.map { $0.lowercased() }), ["typ"])
     }
 }

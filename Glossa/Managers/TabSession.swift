@@ -386,6 +386,12 @@ final class TabSession {
         TabSession(id: id, content: .epub(EPUBContent(url: url, isSecurityScoped: isSecurityScoped)))
     }
 
+    /// Creates a Typst-backed session around an already loaded `content` (the file is
+    /// read before the tab is touched, so a file that won't open never leaves one behind).
+    static func typst(id: UUID, content: TypstContent) -> TabSession {
+        TabSession(id: id, content: .typst(content))
+    }
+
     /// Designated initializer taking explicit content. Private: the pdf entry is
     /// `init(id:)` and the markdown entry is `markdown(id:)`; both funnel here.
     private init(id: UUID, content: TabContent) {
