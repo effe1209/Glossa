@@ -296,6 +296,7 @@ enum TabContent {
     case pdf(PDFContent)
     case markdown(MarkdownContent)
     case epub(EPUBContent)
+    case typst(TypstContent)
 
     /// The PDF backend if this is a PDF tab, else nil. The narrow seam every
     /// PDF-specific accessor optional-chains through.
@@ -312,6 +313,11 @@ enum TabContent {
         if case .epub(let content) = self { return content } else { return nil }
     }
 
+    /// The Typst backend if this is a Typst tab, else nil.
+    var typst: TypstContent? {
+        if case .typst(let content) = self { return content } else { return nil }
+    }
+
     /// The content kind for chrome routing (tab icon / toolbar item set / sidebar)
     /// — the tiny value the chrome layer branches on without touching the managers.
     /// Exhaustive so a new content type must declare its kind.
@@ -320,6 +326,7 @@ enum TabContent {
         case .pdf: return .pdf
         case .markdown: return .markdown
         case .epub: return .epub
+        case .typst: return .typst
         }
     }
 }

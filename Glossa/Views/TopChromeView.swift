@@ -279,6 +279,8 @@ private struct ActiveFloatingToolbar: View {
                 onFind: { tabManager.requestFind() }
             )
             .id(runtime.tabID)
+        case .typst:
+            Color.clear  // the Typst toolbar arrives with T3.12
         case nil:
             Color.clear
         }

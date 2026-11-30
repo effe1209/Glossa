@@ -962,7 +962,7 @@ struct GlossaApp: App {
         switch session.content {
         case .markdown(let content): return content.canExport
         case .pdf(let content): return content.pdfManager.hasDocument && content.pdfManager.permissions.copy
-        case .epub: return false
+        case .epub, .typst: return false
         }
     }
 
@@ -982,7 +982,7 @@ struct GlossaApp: App {
             manager.exportMarkdown(scope: .entireDocument, comments: comments) { markdown in
                 DocumentExporter.export(markdown: markdown, title: title, format: format, from: window, onFailure: fail)
             }
-        case .epub:
+        case .epub, .typst:
             break
         }
     }

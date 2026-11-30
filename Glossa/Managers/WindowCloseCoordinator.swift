@@ -60,6 +60,13 @@ struct DocumentCloseSnapshot {
             }
         case .epub:
             unchanged = { _, _ in true }
+        case .typst(let content):
+            let buffer = content.buffer
+            let text = buffer.text
+            let url = buffer.url
+            unchanged = { allowingSavedURL, _ in
+                (allowingSavedURL || buffer.url == url) && buffer.text == text
+            }
         }
     }
 

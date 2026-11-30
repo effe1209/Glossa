@@ -236,6 +236,8 @@ final class TabManager {
             return .markdown(MarkdownRuntime(tabID: tabID, content: content))
         case .epub(let content):
             return .epub(EPUBRuntime(tabID: tabID, content: content))
+        case .typst(let content):
+            return .typst(TypstRuntime(tabID: tabID, content: content))
         }
     }
 
@@ -294,6 +296,7 @@ final class TabManager {
             // can release their surface entirely.
             c.evictEditorSurface()
         case .epub(let c): c.prepareViewEviction()
+        case .typst: break  // no view surface to release yet (T3.16)
         }
     }
 
@@ -829,6 +832,8 @@ final class TabManager {
             content.searchManager.clear()
         case .epub(let content):
             content.searchManager.clear()
+        case .typst:
+            break  // no Find backend yet (T4.3)
         }
     }
 
@@ -886,6 +891,8 @@ final class TabManager {
             content.persistReadingPosition()
         case .epub(let content):
             content.persistReadingPosition()
+        case .typst:
+            break  // the cursor and preview page are remembered from T3.14
         }
     }
 

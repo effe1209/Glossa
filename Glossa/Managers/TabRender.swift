@@ -43,12 +43,14 @@ enum TabRender: Identifiable {
     case pdf(TabRuntime)
     case markdown(MarkdownRuntime)
     case epub(EPUBRuntime)
+    case typst(TypstRuntime)
 
     var id: UUID {
         switch self {
         case .pdf(let runtime): return runtime.tabID
         case .markdown(let runtime): return runtime.tabID
         case .epub(let runtime): return runtime.tabID
+        case .typst(let runtime): return runtime.tabID
         }
     }
 }

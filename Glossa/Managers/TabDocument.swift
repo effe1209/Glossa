@@ -153,6 +153,7 @@ extension TabContent {
         case .pdf(let content): return content
         case .markdown(let content): return content
         case .epub(let content): return content
+        case .typst(let content): return content
         }
     }
 }

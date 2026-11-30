@@ -64,6 +64,9 @@ struct TabRenderView: View {
                 searchFocusRequest: searchFocusRequest,
                 tabManager: tabManager
             )
+        case .typst:
+            // The editor and preview mount here from T3.10; no Typst tab can be opened before then.
+            Color.clear
         }
     }
 }

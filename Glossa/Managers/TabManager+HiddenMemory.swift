@@ -74,6 +74,8 @@ extension TabManager {
             if underPressure { dropWarmView(of: id) }
         case .markdown(let content):
             content.imageProvider.releaseDecodedImages()
+        case .typst:
+            break  // nothing to release until the preview exists (T3.16)
         }
     }
 

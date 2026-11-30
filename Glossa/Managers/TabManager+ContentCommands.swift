@@ -70,6 +70,8 @@ extension TabManager {
         case .pdf(let runtime): return PDFTabCommands(runtime: runtime, session: session)
         case .markdown(let runtime): return runtime
         case .epub(let runtime): return runtime
+        // No command surface until `TypstRuntime: ContentCommands` (T3.15): the menus treat the tab as having none.
+        case .typst: return nil
         case nil: return nil
         }
     }

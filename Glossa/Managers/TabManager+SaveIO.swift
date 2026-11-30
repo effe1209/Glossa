@@ -33,6 +33,8 @@ extension TabManager {
         case .epub(let c):
             guard let session = activeSession else { return }
             printBook(session, content: c)
+        case .typst:
+            break  // printing a Typst tab is not offered yet
         }
     }
 
@@ -83,6 +85,8 @@ extension TabManager {
             return await saveMarkdownDocument(c)
         case .epub:
             return .failure(message: "EPUB publications are read-only.")
+        case .typst:
+            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
         }
     }
 
@@ -146,6 +150,8 @@ extension TabManager {
             return await saveMarkdownDocumentAs(id: id, content: c)
         case .epub(let c):
             return await saveBookAs(session: session, content: c)
+        case .typst:
+            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
         }
     }
 
@@ -241,6 +247,8 @@ extension TabManager {
             return completeMarkdownSave(session: session, content: content, completion: completion, saveAs: true)
         case .epub(let content):
             return await saveBookCopy(session, content: content, to: url, isSecurityScoped: isSecurityScoped)
+        case .typst:
+            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
         }
     }
 
@@ -328,6 +336,8 @@ extension TabManager {
         case .epub(let content):
             identity = (content.documentURL, content.tabTitle(current: tab.title, previousURL: tab.documentURL),
                         content.usesSecurityScopedAccess)
+        case .typst(let content):
+            identity = (content.buffer.url, content.documentTitle, content.fileAccess?.isSecurityScoped ?? false)
         }
         guard let url = identity.url,
               tab.documentURL != url || tab.title != identity.title ||
