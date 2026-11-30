@@ -1,0 +1,1 @@
+../../../../Glossa/Utilities/MixedLineEndings.swift
