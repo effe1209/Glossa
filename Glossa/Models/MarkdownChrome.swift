@@ -27,14 +27,18 @@ enum ContentKind: CaseIterable, Equatable, Sendable {
     case pdf
     case markdown
     case epub
+    case typst
 
     /// The SF Symbol shown on the tab pill so mixed PDF + Markdown tabs are
-    /// visually distinguishable.
+    /// visually distinguishable. Typst is the letter T in a square: the other
+    /// kinds draw a page, text lines or a book, and a Typst source is none of
+    /// them at a glance.
     var tabIconSystemName: String {
         switch self {
         case .pdf: return "doc.richtext"
         case .markdown: return "text.alignleft"
         case .epub: return "book.closed"
+        case .typst: return "t.square"
         }
     }
 }
