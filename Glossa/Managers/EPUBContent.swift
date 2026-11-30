@@ -1493,6 +1493,8 @@ final class EPUBContent: TabDocument {
     func saveAsSync(to url: URL, isSecurityScoped: Bool) -> Bool { false }
     func finishPendingWrites() {}
     func finishPendingWritesInBackground() async {}
+    /// A book is never dirty, so a quit never asks it to save.
+    func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool { false }
     func captureViewSnapshot() {
         prepareViewEviction()
         EPUBZoomPanel.close(for: self)

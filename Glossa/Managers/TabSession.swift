@@ -273,6 +273,18 @@ extension PDFContent: TabDocument {
     func saveSync() -> Bool { pdfManager.saveSync() }
     func finishPendingWrites() { pdfManager.finishPendingWrites() }
 
+    func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool {
+        guard whileApproved() else { return false }
+        let completion = await pdfManager.saveWithCompletion()
+        guard let currentOwner = context.owner(), pdfManager.acceptsSaveCompletion(completion) else { return false }
+        currentOwner.publishSavedDocumentIdentity(context.session)
+        if !completion.didWrite, pdfManager.isCurrentSaveCompletion(completion), whileApproved() {
+            context.reveal()
+            currentOwner.postTransientToast("Save failed. Your edits are still open.")
+        }
+        return completion.didWrite && !isDirty
+    }
+
     /// PDF always has a URL, so it never routes to the untitled Save-As path.
     func saveAsSync(to url: URL, isSecurityScoped: Bool) -> Bool { false }
 }
