@@ -294,6 +294,37 @@ final class TypstCompilationDriverTests: XCTestCase {
     }
 }
 
+@MainActor
+final class TypstHiddenMemoryTests: XCTestCase {
+    func testReleasingEvictsTheCompilerCacheAndGivesBackThePreview() async throws {
+        var evictions = 0
+        let content = TypstContent(makeCompiler: Factory().make, compileConfig: slowDebounce, evictCompilerCache: { evictions += 1 })
+        content.buffer.replaceText("= Kept\n")
+        await content.preview.show(pdf: pdfData(), generation: 1)
+        content.releaseHiddenMemory()
+        XCTAssertEqual(evictions, 1)
+        XCTAssertTrue(content.preview.isReleased)
+        XCTAssertEqual(content.buffer.text, "= Kept\n", "the text stays")
+        XCTAssertEqual(content.status, .upToDate, "the status is what the last compile said")
+    }
+
+    func testTheUndoHistoryStaysWhileHidden() async {
+        let content = TypstContent(evictCompilerCache: {})
+        content.buffer.undo.manager.registerUndo(withTarget: content.buffer) { _ in }
+        content.releaseHiddenMemory()
+        XCTAssertTrue(content.buffer.undo.manager.canUndo)
+    }
+
+    func testResumingRestoresThePreview() async throws {
+        let content = TypstContent(evictCompilerCache: {})
+        await content.preview.show(pdf: pdfData(), generation: 1)
+        content.releaseHiddenMemory()
+        content.resumeAfterHidden()
+        await eventually { content.preview.document != nil }
+        XCTAssertFalse(content.preview.isReleased)
+    }
+}
+
 /// The real compiler end to end: the engine, the world, the service and the results.
 @MainActor
 final class TypstRealCompilerTests: XCTestCase {

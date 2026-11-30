@@ -20,6 +20,7 @@ import Foundation
 import AppKit
 import Observation
 import os.log
+import TypstCore
 
 @MainActor
 @Observable
@@ -48,6 +49,50 @@ final class TypstContent {
 
     func compileNow() { compileHandler?() }
 
+    // MARK: Hidden tab
+
+    /// A tab out of sight for a while, or a Mac short of memory: the preview's document and the
+    /// compiler's cache go back. The text, the undo history and the PDF's bytes stay.
+    func releaseHiddenMemory() {
+        preview.releaseDocument()
+        compilation?.releaseCompilerCache()
+    }
+
+    /// The tab is in front again.
+    func resumeAfterHidden() { preview.resumeAfterRelease() }
+
+    // MARK: View state
+
+    /// Where the reader is, to remember it for this file. What cannot be read now (no preview shown
+    /// yet) is taken from `previous`, so saving early never forgets a place.
+    func captureViewState(layout: TypstTabLayout, previous: TypstViewState? = nil) -> TypstViewState {
+        var state = TypstViewState(cursorOffset: buffer.cursorOffset, layout: layout.stateName)
+        if let position = preview.capturePosition() {
+            state.previewPage = position.page
+            state.previewPoint = position.point
+            state.previewScale = position.scale
+            state.previewIsAutoScaling = position.isAutoScaling
+        } else if let previous {
+            state.previewPage = previous.previewPage
+            state.previewPoint = previous.previewPoint
+            state.previewScale = previous.previewScale
+            state.previewIsAutoScaling = previous.previewIsAutoScaling
+        }
+        return state
+    }
+
+    /// Puts the cursor and the preview back where `state` says. The cursor is applied by the editor
+    /// when it appears; the preview when its first document is shown.
+    func restoreViewState(_ state: TypstViewState) {
+        if let offset = state.cursorOffset, offset >= 0 { buffer.cursorOffset = offset }
+        if let page = state.previewPage, let point = state.previewPoint,
+           point.x.isFinite, point.y.isFinite, page >= 0 {
+            let scale = state.previewScale.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1
+            preview.restore(TypstPreviewPosition(page: page, point: point, scale: scale,
+                                                 isAutoScaling: state.previewIsAutoScaling ?? true))
+        }
+    }
+
     /// Starts compiling for this tab (the first time; later calls do nothing). Called when its view appears.
     func beginCompiling() {
         guard let compilation, !compilation.hasStarted else { return }
@@ -66,13 +111,15 @@ final class TypstContent {
     /// A content for `buffer`, or for a new untitled one.
     init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil,
          makeCompiler: @escaping TypstCompilationDriver.CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
-         compileConfig: TypstCompileServiceConfig = TypstCompileServiceConfig()) {
+         compileConfig: TypstCompileServiceConfig = TypstCompileServiceConfig(),
+         evictCompilerCache: @escaping () -> Void = { TypstEngine.evict(maxAge: 0) }) {
         let buffer = buffer ?? TypstBuffer()
         self.buffer = buffer
         self.fileAccess = fileAccess
         diagnostics = TypstDiagnosticsStore { [weak buffer] _ in buffer?.text }
         let driver = TypstCompilationDriver(buffer: buffer, preview: preview, diagnostics: diagnostics,
                                             makeCompiler: makeCompiler, config: compileConfig,
+                                            evictCompilerCache: evictCompilerCache,
                                             setCompiling: { [weak self] in self?.isCompiling = $0 })
         compilation = driver
         compileHandler = { [weak driver] in driver?.request(.manual) }

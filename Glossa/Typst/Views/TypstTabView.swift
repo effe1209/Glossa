@@ -14,11 +14,21 @@ struct TypstTabView: View {
     let content: TypstContent
     let tabManager: TabManager
 
+    init(tabID: UUID, content: TypstContent, tabManager: TabManager) {
+        self.tabID = tabID
+        self.content = content
+        self.tabManager = tabManager
+        // A file reopened where its cursor was starts with that place selected.
+        let offset = content.buffer.cursorOffset
+        _selection = State(initialValue: offset > 0 ? TypstSelectionRequest(range: offset..<offset, token: 1)
+                                                    : TypstSelectionRequest(range: nil, token: 0))
+    }
+
     /// Source font size until Typst has its own setting.
     private static let sourceFontSize: CGFloat = 14
 
     @State private var settingsManager = SettingsManager.shared
-    @State private var selection = TypstSelectionRequest(range: nil, token: 0)
+    @State private var selection: TypstSelectionRequest
 
     private var fraction: CGFloat { tabManager.typstSourceFraction(for: tabID) }
 

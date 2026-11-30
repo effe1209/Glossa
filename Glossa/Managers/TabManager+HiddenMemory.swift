@@ -21,6 +21,7 @@ extension TabManager {
         activeSession?.hiddenSince = nil
         for partner in splitPair { sessions[partner]?.hiddenSince = nil }
         activeSession?.content.epub?.resumeReleasedCaches()
+        activeSession?.content.typst?.resumeAfterHidden()
         scheduleHiddenTabRelease()
     }
 
@@ -74,8 +75,10 @@ extension TabManager {
             if underPressure { dropWarmView(of: id) }
         case .markdown(let content):
             content.imageProvider.releaseDecodedImages()
-        case .typst:
-            break  // nothing to release until the preview exists (T3.16)
+        case .typst(let content):
+            // The view stays: its editor holds the undo history. The preview's document and the
+            // compiler's cache are what is large.
+            content.releaseHiddenMemory()
         }
     }
 

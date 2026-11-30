@@ -54,6 +54,7 @@ final class TypstCompilationDriver {
     private let makeCompiler: CompilerFactory
     private let config: TypstCompileServiceConfig
     private let setCompiling: (Bool) -> Void
+    private let evictCompilerCache: () -> Void
     private let logger = Logger(subsystem: "com.pageflow", category: "TypstCompilation")
 
     private var commands: AsyncStream<Command>.Continuation?
@@ -74,7 +75,9 @@ final class TypstCompilationDriver {
     init(buffer: TypstBuffer, preview: TypstPreviewCoordinator, diagnostics: TypstDiagnosticsStore,
          makeCompiler: @escaping CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
          config: TypstCompileServiceConfig = TypstCompileServiceConfig(),
+         evictCompilerCache: @escaping () -> Void = { TypstEngine.evict(maxAge: 0) },
          setCompiling: @escaping (Bool) -> Void) {
+        self.evictCompilerCache = evictCompilerCache
         self.buffer = buffer
         self.preview = preview
         self.diagnostics = diagnostics
@@ -113,6 +116,9 @@ final class TypstCompilationDriver {
         guard hasStarted else { return }
         start(firstRequest: .save)
     }
+
+    /// Drops what the compiler memoized across compilations. The next compile starts cold.
+    func releaseCompilerCache() { evictCompilerCache() }
 
     /// Ends compiling for good. A compilation already running finishes on its own and is discarded.
     func stop() {

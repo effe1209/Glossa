@@ -218,4 +218,36 @@ final class TypstSourceEditorTests: XCTestCase {
                               appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
         XCTAssertEqual(rig.scrollView.contentView.bounds.origin.y, -90, accuracy: 0.5)
     }
+
+    // MARK: Remembering the cursor
+
+    func testTheCursorOfTheBufferFollowsTheSelection() {
+        let rig = Rig(text: "abcdef")
+        XCTAssertEqual(rig.buffer.cursorOffset, 0)
+        rig.textView.setSelectedRange(NSRange(location: 4, length: 0))
+        XCTAssertEqual(rig.buffer.cursorOffset, 4)
+        rig.textView.setSelectedRange(NSRange(location: 2, length: 3))
+        XCTAssertEqual(rig.buffer.cursorOffset, 2, "a selection counts from its start")
+    }
+
+    func testBuildingTheViewDoesNotForgetARestoredCursor() {
+        let buffer = TypstBuffer(text: "abcdef", fidelity: .utf8LF)
+        buffer.cursorOffset = 5
+        let controller = TypstSourceEditorController(buffer: buffer)
+        _ = controller.makeScrollView()
+        XCTAssertEqual(buffer.cursorOffset, 5, "setting the text resets the selection but is not the cursor moving")
+    }
+
+    func testARestoredCursorIsSelectedAndKept() {
+        let buffer = TypstBuffer(text: "abcdef", fidelity: .utf8LF)
+        buffer.cursorOffset = 5
+        let controller = TypstSourceEditorController(buffer: buffer)
+        let scrollView = controller.makeScrollView()
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0, appearanceName: nil,
+                          reveal: SourceLineReveal(line: 0, token: 0),
+                          selection: TypstSelectionRequest(range: 5..<5, token: 1))
+        XCTAssertEqual(controller.textView?.selectedRange(), NSRange(location: 5, length: 0))
+        XCTAssertEqual(buffer.cursorOffset, 5)
+    }
 }

@@ -54,13 +54,14 @@ struct TypstPreviewView: NSViewRepresentable {
         pdfView.displaysPageBreaks = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
-        pdfView.minScaleFactor = DesignTokens.pdfMinScale
-        pdfView.maxScaleFactor = DesignTokens.pdfMaxScale
+        coordinator.scaleLimits = DesignTokens.pdfMinScale...DesignTokens.pdfMaxScale
         // Fits the width until the reader zooms; the zoom controls come with the toolbar. Set after the
         // scale limits, which switch it off.
         pdfView.autoScales = true
         pdfView.interpolationQuality = .high
         pdfView.showsDocumentActions = false
+        // Pinch and the PDF view's own zoom commands are the reader's to use.
+        pdfView.onUserZoom = { _ in true }
         coordinator.attach(pdfView)
         return TypstPreviewContainer(host: PDFViewHost(pdfView: pdfView))
     }

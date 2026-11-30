@@ -207,6 +207,10 @@ struct DirtyDoc {
                 guard currentOwner.confirmReplacingInvalidUTF8(content), whileApproved() else { return false }
             }
         }
+        if let content = session.content.typst, content.isAwaitingOverwriteConfirmation {
+            reveal()
+            guard currentOwner.confirmReplacingInvalidUTF8(content), whileApproved() else { return false }
+        }
         guard whileApproved() else { return false }
         let saved = document.saveSync()
         guard let owner else { return false }
@@ -254,7 +258,11 @@ extension DirtyDoc {
     /// Approval belongs to the invoking close/quit request. A dispatched save
     /// continues normally even when that request stops waiting.
     func saveInBackground(whileApproved: @escaping () -> Bool) async -> Bool {
-        guard !Task.isCancelled, whileApproved(), owner != nil else { return false }
+        guard !Task.isCancelled, whileApproved(), let currentOwner = owner else { return false }
+        if let content = session.content.typst, content.isAwaitingOverwriteConfirmation {
+            reveal()
+            guard currentOwner.confirmReplacingInvalidUTF8(content), whileApproved() else { return false }
+        }
         let context = QuitSaveContext(session: session, owner: { owner }, reveal: { reveal() })
         return await document.saveForQuitInBackground(context: context, whileApproved: whileApproved)
     }

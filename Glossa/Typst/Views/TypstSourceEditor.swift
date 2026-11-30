@@ -50,7 +50,6 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.hasVerticalScroller = true
         guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
-        textView.delegate = self
         textView.isRichText = false
         textView.allowsUndo = true
         // Source code: no typographic substitutions, no spelling or text-replacement rewriting.
@@ -66,6 +65,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         textView.backgroundColor = .textBackgroundColor
         textView.textColor = .labelColor
         textView.string = buffer.text
+        // After the text is set: that resets the selection, which must not count as the cursor moving.
+        textView.delegate = self
         self.textView = textView
         return scrollView
     }
@@ -98,6 +99,11 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     // MARK: NSTextViewDelegate
 
     func textDidChange(_ notification: Notification) { syncBufferFromView() }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard let textView else { return }
+        buffer.cursorOffset = textView.selectedRange().location
+    }
 
     private func syncBufferFromView() {
         guard let textView else { return }

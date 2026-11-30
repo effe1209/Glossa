@@ -34,7 +34,7 @@ struct ShortcutAction: Identifiable, Equatable {
 
     enum Scope: Hashable {
         /// `pages`: any paged document, PDF or EPUB (page turns, bookmarks, fit).
-        case app, pdf, epub, markdown, pages, pdfAndMarkdown
+        case app, pdf, epub, markdown, typst, pages, pdfAndMarkdown
 
         func overlaps(_ other: Scope) -> Bool {
             !contentTypes.isDisjoint(with: other.contentTypes)
@@ -42,10 +42,10 @@ struct ShortcutAction: Identifiable, Equatable {
 
         private var contentTypes: Set<Scope> {
             switch self {
-            case .app: return [.pdf, .epub, .markdown]
+            case .app: return [.pdf, .epub, .markdown, .typst]
             case .pages: return [.pdf, .epub]
             case .pdfAndMarkdown: return [.pdf, .markdown]
-            case .pdf, .epub, .markdown: return [self]
+            case .pdf, .epub, .markdown, .typst: return [self]
             }
         }
     }
@@ -56,6 +56,7 @@ struct ShortcutAction: Identifiable, Equatable {
         case edit = "Edit"
         case format = "Format (Markdown)"
         case comments = "Comments (Markdown)"
+        case typst = "Typst"
         case view = "View"
         case zoom = "Zoom"
         case navigation = "Navigation"
@@ -198,6 +199,9 @@ enum ShortcutCatalog {
         ShortcutAction(id: "copyPageAsMarkdown", title: "Copy Page as Markdown", category: .markdown, defaultShortcut: ShortcutModel(key: "m", shift: true), scope: .pdf),
         ShortcutAction(id: "copySelectionToNote", title: "Copy Selection to Note", category: .markdown, defaultShortcut: ShortcutModel(key: "m", shift: true, control: true), scope: .pdf),
         ShortcutAction(id: "copyDocumentAsMarkdown", title: "Copy Document as Markdown", category: .markdown, defaultShortcut: ShortcutModel(key: "m", shift: true, option: true), scope: .pdf),
+
+        // Typst: ⌘B is Bold in a note, so the two never meet.
+        ShortcutAction(id: "typstCompile", title: "Compile", category: .typst, defaultShortcut: ShortcutModel(key: "b"), scope: .typst),
 
         // Tabs
         ShortcutAction(id: "searchTabs", title: "Search Tabs", category: .tabs, defaultShortcut: ShortcutModel(key: "a", shift: true)),

@@ -203,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MemoryPressureMonitor.shared.start()
         #if DEBUG
         RestoreOpenQA.prepareIfRequested(delegate: self)
+        TypstQA.prepareIfRequested(delegate: self)
         #endif
         restorePreviousSessionIfNeeded()
         didFinishLaunching = true
@@ -214,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         OpenDocumentQA.startIfRequested()
         QAReplay.startIfRequested()
         RecoveryQA.startIfRequested(delegate: self, recoveryTask: recoveryRestoreTask)
+        TypstQA.startIfRequested(delegate: self)
         #endif
     }
 
@@ -618,6 +620,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .save:
             let savePrompt = DocumentClosePrompt(decide: { _ in .save }, saveURL: { title in
                 prompt.map { $0.saveURL(title) } ?? MarkdownSavePanel.runModal(defaultName: title)
+            }, typstSaveURL: { title in
+                prompt.map { ($0.typstSaveURL ?? $0.saveURL)(title) } ?? TypstSavePanel.runModal(defaultName: title)
             })
             for document in dirty {
                 guard !Task.isCancelled, approval.matches(),
@@ -674,7 +678,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// markdown UTTypes).
     private func runSyncSaveAs(for doc: DirtyDoc, using prompt: DocumentClosePrompt?, whileApproved: () -> Bool,
                                didAdoptImages: () -> Bool) -> SyncSaveAsOutcome {
-        let selectedURL = prompt.map { $0.saveURL(doc.title) } ?? MarkdownSavePanel.runModal(defaultName: doc.title)
+        let selectedURL = prompt.map { $0.destination(for: doc.document) }
+            ?? (doc.document is TypstContent ? TypstSavePanel.runModal(defaultName: doc.title)
+                                             : MarkdownSavePanel.runModal(defaultName: doc.title))
         guard let url = selectedURL, whileApproved() else { return .cancelled }
         return doc.saveAsSync(to: url, isSecurityScoped: true, whileApproved: whileApproved,
                               didAdoptImages: didAdoptImages) ? .saved : .failed

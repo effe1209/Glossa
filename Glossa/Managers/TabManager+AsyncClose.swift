@@ -195,7 +195,7 @@ extension TabManager {
                 if document.needsSaveAs {
                     DirtyDoc(session: session, owner: self).reveal()
                     guard !Task.isCancelled, snapshot.matches(self), whileApproved(), !document.hasPendingWrites else { return false }
-                    guard let url = prompt.saveURL(document.documentTitle), !Task.isCancelled,
+                    guard let url = prompt.destination(for: document), !Task.isCancelled,
                           snapshot.matches(self), whileApproved() else { return false }
                     saved = await DocumentCloseOperation.wait { [self] isWaiting in
                         let result = await saveDocumentAs(session, to: url, isSecurityScoped: true, expectedDocument: document,

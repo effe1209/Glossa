@@ -8,6 +8,15 @@ struct DocumentClosePrompt {
     enum Decision { case save, cancel, discard }
     var decide: (String) -> Decision
     var saveURL: (String) -> URL?
+    /// The panel for a Typst source, when it differs from `saveURL` (the Markdown one).
+    var typstSaveURL: ((String) -> URL?)?
+
+    /// Where to save `document`, asked of the panel that suits its kind.
+    func destination(for document: any TabDocument) -> URL? {
+        let title = document.documentTitle
+        if document is TypstContent { return (typstSaveURL ?? saveURL)(title) }
+        return saveURL(title)
+    }
 
     static var live: Self {
         Self(decide: { title in
@@ -24,7 +33,8 @@ struct DocumentClosePrompt {
             case .alertThirdButtonReturn: return .discard
             default: return .cancel
             }
-        }, saveURL: { MarkdownSavePanel.runModal(defaultName: $0) })
+        }, saveURL: { MarkdownSavePanel.runModal(defaultName: $0) },
+           typstSaveURL: { TypstSavePanel.runModal(defaultName: $0) })
     }
 }
 
@@ -106,7 +116,7 @@ extension TabManager {
         case .save:
             let saved: Bool
             if document.needsSaveAs {
-                guard let url = prompt.saveURL(document.documentTitle), snapshot.matches(self) else { return false }
+                guard let url = prompt.destination(for: document), snapshot.matches(self) else { return false }
                 saved = saveDocumentAsSync(session, to: url, isSecurityScoped: true, expectedDocument: document,
                                            whileApproved: { snapshot.matches(self) }, didAdoptImages: {
                     guard snapshot.matches(self, allowingImageAdoption: true) else { return false }

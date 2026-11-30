@@ -85,9 +85,37 @@ extension TabManager {
             return await saveMarkdownDocument(c)
         case .epub:
             return .failure(message: "EPUB publications are read-only.")
-        case .typst:
-            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
+        case .typst(let c):
+            return await saveTypstDocument(c)
         }
+    }
+
+    /// The Typst Save path: an untitled buffer goes to Save As, a clean file writes nothing, and a file
+    /// that was read with damaged bytes asks before they are replaced. The write is synchronous: a
+    /// source file is small, and `TypstFileWriter` is atomic.
+    private func saveTypstDocument(_ content: TypstContent) async -> SaveResult {
+        guard content.buffer.url != nil else { return await saveActiveDocumentAs() }
+        guard content.isDirty else { return .success(message: "") }
+        guard let session = sessions.values.first(where: { $0.content.typst === content }) else { return .cancelled }
+        guard confirmReplacingInvalidUTF8(content) else { return .cancelled }
+        return completeTypstSave(session: session, content: content, saved: content.saveSync(), saveAs: false)
+    }
+
+    /// Asks before a save writes U+FFFD over damaged UTF-8 bytes; true when it may go on.
+    func confirmReplacingInvalidUTF8(_ content: TypstContent) -> Bool {
+        guard content.isAwaitingOverwriteConfirmation else { return true }
+        guard invalidUTF8SavePrompt(content.documentTitle) else { return false }
+        content.confirmOverwriteOfDamagedBytes()
+        return true
+    }
+
+    /// Publishes the identity the write gave the tab and reports the outcome to its window.
+    private func completeTypstSave(session: TabSession, content: TypstContent, saved: Bool, saveAs: Bool) -> SaveResult {
+        guard let owner = WindowRegistry.shared.owner(of: session, document: content, fallback: self) else { return .cancelled }
+        owner.publishSavedDocumentIdentity(session)
+        let result = Self.saveResult(didWrite: saved && !content.isDirty, saveAs: saveAs)
+        owner.postSaveNotification(result)
+        return result
     }
 
     /// Save the current snapshot, then deliver its receipt to the live tab owner.
@@ -150,9 +178,20 @@ extension TabManager {
             return await saveMarkdownDocumentAs(id: id, content: c)
         case .epub(let c):
             return await saveBookAs(session: session, content: c)
-        case .typst:
-            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
+        case .typst(let c):
+            return await saveTypstDocumentAs(id: id, content: c)
         }
+    }
+
+    private func saveTypstDocumentAs(id: UUID, content: TypstContent) async -> SaveResult {
+        guard let session = sessions[id], session.content.typst === content else { return .cancelled }
+        let originalURL = content.buffer.url
+        let expectedDocument = session.content.document
+        let raw = tabs.first { $0.id == id }?.title ?? content.documentTitle
+        guard let url = TypstSavePanel.runModal(defaultName: raw.isEmpty ? content.documentTitle : raw) else { return .cancelled }
+        guard session.content.typst === content, content.buffer.url == originalURL,
+              confirmReplacingInvalidUTF8(content) else { return .cancelled }
+        return await saveDocumentAs(session, to: url, isSecurityScoped: true, expectedDocument: expectedDocument)
     }
 
     /// The panel Save As shows for a file that has a name and one type.
@@ -247,8 +286,10 @@ extension TabManager {
             return completeMarkdownSave(session: session, content: content, completion: completion, saveAs: true)
         case .epub(let content):
             return await saveBookCopy(session, content: content, to: url, isSecurityScoped: isSecurityScoped)
-        case .typst:
-            return .failure(message: "Saving Typst documents is not available yet.")  // wired in T3.13
+        case .typst(let content):
+            guard whileApproved() else { return .cancelled }
+            let saved = content.saveAsSync(to: url, isSecurityScoped: isSecurityScoped)
+            return completeTypstSave(session: session, content: content, saved: saved, saveAs: true)
         }
     }
 

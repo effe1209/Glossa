@@ -178,6 +178,11 @@ struct GlossaApp: App {
         .keyboardShortcut(for: "newMarkdownDocument")
         .disabled(focusedTabManager == nil)
 
+        Button("New Typst Document") {
+            focusedTabManager?.newTypstDocument()
+        }
+        .disabled(focusedTabManager == nil)
+
         Button("New Window") {
             openNewWindow()
         }
@@ -754,6 +759,16 @@ struct GlossaApp: App {
             pdfManager?.interactionMode = .pan
         }
         .disabled(!hasDocument || pdfManager?.interactionMode == .pan)
+
+        Divider()
+
+        // A Typst document: ⌘B, which is Bold in a note.
+        let typstContent = focusedTabManager?.activeTypstContent
+        Button("Compile Typst Document") {
+            typstContent?.compileNow()
+        }
+        .keyboardShortcut(typstContent == nil ? nil : ShortcutModel.current(for: "typstCompile"))
+        .disabled(typstContent?.canCompile != true)
 
         Divider()
 

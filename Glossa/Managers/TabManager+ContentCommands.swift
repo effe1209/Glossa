@@ -60,6 +60,9 @@ extension TabManager {
         return content.documentManager.hasDocumentURL || !content.documentManager.text.isEmpty
     }
 
+    /// The active tab's Typst content, nil for any other kind of tab.
+    var activeTypstContent: TypstContent? { activeSession?.content.typst }
+
     /// The active tab's command surface. `nil` when no tab is active.
     var activeCommands: (any ContentCommands)? { activeTabID.flatMap(commands(for:)) }
 
@@ -70,8 +73,7 @@ extension TabManager {
         case .pdf(let runtime): return PDFTabCommands(runtime: runtime, session: session)
         case .markdown(let runtime): return runtime
         case .epub(let runtime): return runtime
-        // No command surface until `TypstRuntime: ContentCommands` (T3.15): the menus treat the tab as having none.
-        case .typst: return nil
+        case .typst(let runtime): return runtime
         case nil: return nil
         }
     }

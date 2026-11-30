@@ -44,6 +44,14 @@ struct DocumentViewState: Codable, Equatable {
     /// Full EPUB reader state: location, reading mode, typography, bookmarks.
     /// `nil` for non-EPUB entries and for records written before it existed.
     var epubReaderState: EPUBPersistedReaderState? = nil
+    /// Typst: the cursor in the source (UTF-16 offset), the place and zoom of the preview, and the tab's
+    /// layout. `nil` for other documents and for records written before the fields existed.
+    var typstCursorOffset: Int? = nil
+    var typstPreviewPage: Int? = nil
+    var typstPreviewPoint: CGPoint? = nil
+    var typstPreviewScale: CGFloat? = nil
+    var typstPreviewIsAutoScaling: Bool? = nil
+    var typstLayout: String? = nil
 
     /// The keys this build writes. `DocumentStateStore` replaces exactly these
     /// on a save and keeps every other key of a stored record verbatim, so a
@@ -51,7 +59,8 @@ struct DocumentViewState: Codable, Equatable {
     static let knownKeys: Set<String> = [
         "pageIndex", "scaleFactor", "isAutoScaling", "scrollPoint", "pdfDisplayMode",
         "markdownAnchorOffset", "markdownOffsetInViewport", "markdownScaleFactor", "markdownIsWidthFitted", "markdownTableColumnWidths",
-        "epubCharacterOffset", "epubReaderState"
+        "epubCharacterOffset", "epubReaderState",
+        "typstCursorOffset", "typstPreviewPage", "typstPreviewPoint", "typstPreviewScale", "typstPreviewIsAutoScaling", "typstLayout"
     ]
 
     /// A Markdown document's state: reading position + visual zoom are
@@ -83,4 +92,27 @@ struct DocumentViewState: Codable, Equatable {
         )
     }
 
+    /// A Typst document's state; the PDF fields hold neutral values.
+    static func typst(_ state: TypstViewState) -> DocumentViewState {
+        DocumentViewState(
+            pageIndex: 0,
+            scaleFactor: 1,
+            isAutoScaling: false,
+            scrollPoint: nil,
+            typstCursorOffset: state.cursorOffset,
+            typstPreviewPage: state.previewPage,
+            typstPreviewPoint: state.previewPoint,
+            typstPreviewScale: state.previewScale,
+            typstPreviewIsAutoScaling: state.previewIsAutoScaling,
+            typstLayout: state.layout
+        )
+    }
+
+    /// What this record says about a Typst document, or nil if it says nothing.
+    var typstViewState: TypstViewState? {
+        let state = TypstViewState(cursorOffset: typstCursorOffset, previewPage: typstPreviewPage,
+                                   previewPoint: typstPreviewPoint, previewScale: typstPreviewScale,
+                                   previewIsAutoScaling: typstPreviewIsAutoScaling, layout: typstLayout)
+        return state.isEmpty ? nil : state
+    }
 }

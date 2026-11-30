@@ -908,8 +908,26 @@ final class TabManager {
             content.persistReadingPosition()
         case .epub(let content):
             content.persistReadingPosition()
-        case .typst:
-            break  // the cursor and preview page are remembered from T3.14
+        case .typst(let content):
+            persistTypstViewState(of: content, layout: session.uiState.typstLayout)
+        }
+    }
+
+    /// A saved Typst file remembers its cursor, preview place and layout; an untitled one has no key to
+    /// remember them under.
+    private func persistTypstViewState(of content: TypstContent, layout: TypstTabLayout) {
+        guard let url = content.buffer.url else { return }
+        let previous = DocumentStateStore.shared.state(for: url)?.typstViewState
+        DocumentStateStore.shared.save(.typst(content.captureViewState(layout: layout, previous: previous)), for: url)
+    }
+
+    /// Puts a just-opened Typst file back where it was left: cursor and preview in the content, layout in
+    /// the tab. Does nothing for a file never seen before.
+    func restoreTypstViewState(for tabID: UUID, content: TypstContent, url: URL) {
+        guard let state = DocumentStateStore.shared.state(for: url)?.typstViewState else { return }
+        content.restoreViewState(state)
+        if let name = state.layout, let layout = TypstTabLayout(stateName: name) {
+            sessions[tabID]?.uiState.typstLayout = layout
         }
     }
 

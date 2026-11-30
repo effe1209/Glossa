@@ -65,6 +65,7 @@ extension TabManager {
             sessions[newTab.id] = TabSession.typst(id: newTab.id, content: content)
             logger.debug("session.create.typst tab=\(newTab.id.uuidString, privacy: .public)")
             activeTabID = newTab.id
+            restoreTypstViewState(for: newTab.id, content: content, url: url)
             applyOpenedDocument(tabID: newTab.id, url: url, isSecurityScoped: isSecurityScoped, title: content.documentTitle)
             return nil
         }
@@ -144,6 +145,26 @@ extension TabManager {
         if let session = sessions[newTab.id] {
             seedUntitledMarkdown(session, title: newTab.title)
         }
+    }
+
+    /// Creates a new, empty, untitled Typst tab and makes it active — File ▸ New Typst Document. Like a
+    /// new note it reuses an empty placeholder tab, and otherwise appends one named "Untitled", "Untitled 2", …
+    func newTypstDocument() {
+        if isEditingPages { isEditingPages = false }
+        let content = TypstContent()
+        if let activeID = activeTabID, let session = sessions[activeID],
+           session.contentKind == .pdf,
+           session.canReplaceWithoutPrompt, !isAwaitingPassword(for: activeID) {
+            let title = untitledMarkdownTitle()
+            swapSession(TabSession.typst(id: activeID, content: content), for: activeID, replacing: session)
+            if let index = tabs.firstIndex(where: { $0.id == activeID }) { tabs[index].title = title }
+            return
+        }
+        saveCurrentTabState()
+        let newTab = TabModel(title: untitledMarkdownTitle())
+        tabs.append(newTab)
+        sessions[newTab.id] = TabSession.typst(id: newTab.id, content: content)
+        activeTabID = newTab.id
     }
 
     /// A recovered draft is a separate untitled document. Its original file
@@ -403,6 +424,7 @@ extension TabManager {
             return
         }
         swapSession(TabSession.typst(id: tabID, content: content), for: tabID, replacing: oldSession)
+        restoreTypstViewState(for: tabID, content: content, url: url)
         applyOpenedDocument(tabID: tabID, url: url, isSecurityScoped: isSecurityScoped, title: content.documentTitle)
     }
 

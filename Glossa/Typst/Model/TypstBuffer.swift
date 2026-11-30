@@ -44,6 +44,8 @@ final class TypstBuffer {
     private(set) var url: URL?
     /// The current text, `\n`-normalized.
     private(set) var text: String
+    /// Where the cursor is in `text` (UTF-16 offset), kept by the editor so it can be remembered.
+    @ObservationIgnored var cursorOffset = 0
     /// Called with the new text after every change `replaceText` makes.
     @ObservationIgnored var onTextChange: ((String) -> Void)?
     private(set) var fidelity: TextFileFidelity

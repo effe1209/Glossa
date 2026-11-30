@@ -124,3 +124,63 @@ final class TypstContentCompileTests: XCTestCase {
         XCTAssertEqual(content.status, .failed(errorCount: 1))
     }
 }
+
+@MainActor
+final class TypstViewStateTests: XCTestCase {
+    func testTheStateOfAFreshContentHasTheCursorAndLayoutOnly() {
+        let content = TypstContent()
+        content.buffer.cursorOffset = 12
+        let state = content.captureViewState(layout: .previewOnly)
+        XCTAssertEqual(state.cursorOffset, 12)
+        XCTAssertEqual(state.layout, "previewOnly")
+        XCTAssertNil(state.previewPage)
+    }
+
+    func testWhatCannotBeReadNowComesFromThePreviousState() {
+        let content = TypstContent()
+        let previous = TypstViewState(cursorOffset: 1, previewPage: 3, previewPoint: CGPoint(x: 1, y: 2),
+                                      previewScale: 1.5, previewIsAutoScaling: false, layout: "split")
+        let state = content.captureViewState(layout: .split, previous: previous)
+        XCTAssertEqual(state.previewPage, 3)
+        XCTAssertEqual(state.previewPoint, CGPoint(x: 1, y: 2))
+        XCTAssertEqual(state.previewScale, 1.5)
+        XCTAssertEqual(state.previewIsAutoScaling, false)
+        XCTAssertEqual(state.cursorOffset, 0, "the cursor is always read now")
+    }
+
+    func testRestoringSetsTheCursorAndThePreviewPlace() {
+        let content = TypstContent()
+        content.restoreViewState(TypstViewState(cursorOffset: 42, previewPage: 2, previewPoint: CGPoint(x: 5, y: 6),
+                                                previewScale: 2, previewIsAutoScaling: false, layout: "split"))
+        XCTAssertEqual(content.buffer.cursorOffset, 42)
+        let place = content.preview.capturePosition()
+        XCTAssertEqual(place, TypstPreviewPosition(page: 2, point: CGPoint(x: 5, y: 6), scale: 2, isAutoScaling: false))
+    }
+
+    func testRestoringIgnoresNonsense() {
+        let content = TypstContent()
+        content.restoreViewState(TypstViewState(cursorOffset: -5, previewPage: -1, previewPoint: CGPoint(x: CGFloat.nan, y: 0),
+                                                previewScale: CGFloat.infinity, previewIsAutoScaling: nil, layout: nil))
+        XCTAssertEqual(content.buffer.cursorOffset, 0)
+        XCTAssertNil(content.preview.capturePosition())
+    }
+
+    func testAMissingScaleFallsBackToOneAndMissingFitMeansFit() {
+        let content = TypstContent()
+        content.restoreViewState(TypstViewState(previewPage: 0, previewPoint: .zero))
+        XCTAssertEqual(content.preview.capturePosition(), TypstPreviewPosition(page: 0, point: .zero, scale: 1, isAutoScaling: true))
+    }
+
+    func testLayoutNamesRoundTrip() {
+        for layout in TypstTabLayout.allCases {
+            XCTAssertEqual(TypstTabLayout(stateName: layout.stateName), layout)
+        }
+        XCTAssertNil(TypstTabLayout(stateName: "somethingNew"))
+        XCTAssertEqual(Set(TypstTabLayout.allCases.map(\.stateName)).count, 3)
+    }
+
+    func testAnEmptyStateSaysSo() {
+        XCTAssertTrue(TypstViewState().isEmpty)
+        XCTAssertFalse(TypstViewState(cursorOffset: 0).isEmpty)
+    }
+}
