@@ -174,10 +174,9 @@ struct TopChromeView: View {
 
     // MARK: - Toolbar Fold
 
-    /// Where the open toolbar will be, which opens it (`ToolbarFold.peekReach`),
-    /// the full height of the chrome: the pointer needn't land on the sphere.
-    /// It senses only — clicks and window drags pass through — and snaps to
-    /// its new width instead of animating with the fold.
+    /// The sphere, which opens the toolbar (`ToolbarFold.peekReach`), or the open toolbar, at the full height
+    /// of the chrome so the pointer needn't hit it exactly vertically. It senses only — clicks and window
+    /// drags pass through — and snaps to its new width instead of animating with the fold.
     private func peekZone(_ fold: ToolbarFold) -> some View {
         ChromeHoverSensor { hovering in
             send(hovering ? .pointerEntered(isOpen: self.fold.isOpen, isDragging: dragController.isActive) : .pointerExited)

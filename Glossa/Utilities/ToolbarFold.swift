@@ -55,14 +55,11 @@ struct ToolbarFold: Equatable {
     /// switcher in front of it.
     var coversTabSwitcher: Bool { overhang > tabStripWidth }
 
-    /// How far left of the slot's trailing edge the pointer opens the toolbar
-    /// (the peek zone): the part of the row the open toolbar covers, so it
-    /// opens only where it will be and the pointer needn't land on the
-    /// sphere. Folded, that stops at the tabs (`tabsWidth` is the tabs at
-    /// rest, so a slid-out sliver doesn't move it); open, it is the whole
-    /// toolbar, so the pointer can travel over it.
+    /// How far left of the slot's trailing edge the pointer opens the toolbar (the peek zone). Folded, it is
+    /// the sphere and nothing else: the toolbar springs open over the tabs only for a pointer that goes to
+    /// the sphere, so moving among the tabs never opens it over them. Open, it is the whole toolbar, so the
+    /// pointer can travel over it without it folding.
     var peekReach: CGFloat {
-        let folded = slotWidth + min(max(0, openWidth - slotWidth), max(0, tabStripWidth - tabsWidth))
-        return isOpen ? max(folded, openWidth) : folded
+        isOpen ? max(slotWidth, openWidth) : slotWidth
     }
 }
