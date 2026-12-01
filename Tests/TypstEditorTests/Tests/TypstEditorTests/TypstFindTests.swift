@@ -294,8 +294,11 @@ final class TypstFindInEditorTests: XCTestCase {
                               reveal: SourceLineReveal(line: 0, token: 0))
         }
 
+        var spans: [TypstMatchSpan] { (textView as! TypstSourceTextView).matchSpans }
+
         func background(at location: Int) -> NSColor? {
-            textView.textStorage?.attribute(.backgroundColor, at: location, effectiveRange: nil) as? NSColor
+            spans.first { NSLocationInRange(location, $0.range) }
+                .map { $0.isCurrent ? TypstSourceEditorController.findCurrentColor : TypstSourceEditorController.findMatchColor }
         }
 
         var highlighted: [Int] { (0..<(textView.string as NSString).length).filter { background(at: $0) != nil } }
@@ -395,8 +398,41 @@ final class TypstFindInEditorTests: XCTestCase {
         rig.driver.setReplacement("dog")
         _ = rig.driver.replaceAll()
         await rig.controller.highlighter.waitUntilIdle()
-        let color = rig.textView.textStorage?.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor
+        let color = rig.textView.renderingAttribute(.foregroundColor, at: 1) as? NSColor
         XCTAssertNotNil(color)
         XCTAssertNotEqual(color, .labelColor, "the keyword is still colored")
+    }
+
+    func testMatchesAreDrawnBehindTheText() throws {
+        let rig = Rig(text: "match here and here\nplain line\n")
+        rig.scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 100)
+        rig.textView.frame = NSRect(x: 0, y: 0, width: 500, height: 100)
+        func snapshot() throws -> NSBitmapImageRep {
+            let rep = try XCTUnwrap(rig.textView.bitmapImageRepForCachingDisplay(in: rig.textView.bounds))
+            rig.textView.cacheDisplay(in: rig.textView.bounds, to: rep)
+            return rep
+        }
+        let before = try snapshot()
+        rig.driver.setQuery("here"); rig.driver.runSearch()
+        let after = try snapshot()
+        var different = 0
+        for y in stride(from: 0, to: before.pixelsHigh, by: 2) { for x in stride(from: 0, to: before.pixelsWide, by: 2) {
+            if before.colorAt(x: x, y: y) != after.colorAt(x: x, y: y) { different += 1 }
+        } }
+        XCTAssertGreaterThan(different, 40, "the matches' background shows")
+        rig.driver.clear()
+        let cleared = try snapshot()
+        var left = 0
+        for y in stride(from: 0, to: before.pixelsHigh, by: 2) { for x in stride(from: 0, to: before.pixelsWide, by: 2) {
+            if before.colorAt(x: x, y: y) != cleared.colorAt(x: x, y: y) { left += 1 }
+        } }
+        XCTAssertEqual(left, 0, "and goes when Find is cleared")
+    }
+
+    func testMatchesFollowATypedCharacterAndDoNotCoverIt() {
+        let rig = Rig(text: "ab cd ab\n")
+        rig.driver.setQuery("ab"); rig.driver.runSearch()
+        rig.textView.insertText("ZZ", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertEqual(rig.spans.map(\.range), [NSRange(location: 2, length: 2), NSRange(location: 8, length: 2)])
     }
 }

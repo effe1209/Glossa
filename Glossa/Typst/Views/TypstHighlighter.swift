@@ -2,9 +2,9 @@
 //  TypstHighlighter.swift
 //  Glossa
 //
-//  Colors the Typst source with the grammar the compiler reads (`TypstSyntax.highlight`). It only
-//  touches the foreground color of the text view's storage: no text, no selection and no undo step
-//  changes, and the buffer never hears of it.
+//  Colors the Typst source with the grammar the compiler reads (`TypstSyntax.highlight`). The colors are
+//  rendering attributes (see TypstRenderingAttributes.swift): no text, no selection, no layout and no undo
+//  step changes, and the buffer never hears of it.
 //
 //  Incremental: an edit marks its lines dirty and, 50 ms after typing pauses, only those lines are
 //  recolored; a full pass follows once typing has settled (an opened `/*` or `$` recolors text far below)
@@ -191,18 +191,14 @@ final class TypstHighlighter {
     }
 
     private func apply(_ runs: [TypstHighlightRun], over region: NSRange, in textView: NSTextView) {
-        guard let storage = textView.textStorage else { return }
-        let bounds = NSRange(location: 0, length: storage.length)
-        let region = NSIntersectionRange(region, bounds)
+        let region = NSIntersectionRange(region, textView.fullTextRange)
         guard region.length > 0 else { return }
-        storage.beginEditing()
-        storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: region)
+        textView.removeRenderingAttributes([.foregroundColor], over: region)
         for run in runs {
             guard let color = TypstHighlightTheme.color(for: run.tag) else { continue }
             let range = NSIntersectionRange(run.range, region)
-            if range.length > 0 { storage.addAttribute(.foregroundColor, value: color, range: range) }
+            if range.length > 0 { textView.addRenderingAttributes([.foregroundColor: color], over: range) }
         }
-        storage.endEditing()
     }
 
     // MARK: Parsing

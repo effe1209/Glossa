@@ -28,12 +28,12 @@ final class TypstUnderlineTests: XCTestCase {
         }
 
         func underlined(at location: Int) -> Bool {
-            guard let storage = textView.textStorage, location < storage.length else { return false }
-            return storage.attribute(.underlineStyle, at: location, effectiveRange: nil) != nil
+            controller.underlines.spans.contains { NSLocationInRange(location, $0.range) }
         }
 
         func color(at location: Int) -> NSColor? {
-            textView.textStorage?.attribute(.underlineColor, at: location, effectiveRange: nil) as? NSColor
+            controller.underlines.spans.last { NSLocationInRange(location, $0.range) }
+                .map { TypstDiagnosticUnderlines.color(isError: $0.isError) }
         }
 
         /// Every underlined location, as ranges.
@@ -84,7 +84,7 @@ final class TypstUnderlineTests: XCTestCase {
         let rig = Rig(text: "abcdef\n")
         rig.refresh(set(1, (0..<2, true)))
         // Someone clears one by hand; a redraw with the same generation must not bring it back.
-        rig.textView.textStorage?.removeAttribute(.underlineStyle, range: NSRange(location: 0, length: 6))
+        rig.controller.underlines.clear()
         rig.refresh(set(1, (0..<2, true)))
         XCTAssertEqual(rig.underlinedLocations, [])
     }
@@ -161,7 +161,7 @@ final class TypstUnderlineTests: XCTestCase {
         await rig.controller.highlighter.waitUntilIdle()
         rig.refresh(set(1, (0..<4, true)))
         await rig.controller.highlighter.waitUntilIdle()
-        let color = rig.textView.textStorage?.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor
+        let color = rig.textView.renderingAttribute(.foregroundColor, at: 1) as? NSColor
         XCTAssertNotNil(color)
         XCTAssertNotEqual(color, .labelColor, "still colored as a keyword")
         XCTAssertTrue(rig.underlined(at: 1))
@@ -169,5 +169,57 @@ final class TypstUnderlineTests: XCTestCase {
         rig.textView.insertText("a", replacementRange: NSRange(location: 9, length: 0))
         await rig.controller.highlighter.waitUntilIdle()
         XCTAssertTrue(rig.underlined(at: 1))
+    }
+
+    // MARK: Spans follow the text
+
+    func testASpanCutByAnEditKeepsWhatIsLeftAndNotWhatWasInserted() {
+        let rig = Rig(text: "0123456789\n")
+        rig.refresh(set(1, (2..<8, true)))
+        rig.textView.insertText("", replacementRange: NSRange(location: 4, length: 2))      // delete 4,5
+        XCTAssertEqual(rig.controller.underlines.spans.map(\.range), [NSRange(location: 2, length: 2), NSRange(location: 4, length: 2)])
+        rig.textView.insertText("ZZZ", replacementRange: NSRange(location: 3, length: 0))   // inside the first piece
+        XCTAssertFalse(rig.underlined(at: 3), "the inserted text")
+        XCTAssertFalse(rig.underlined(at: 4))
+        XCTAssertFalse(rig.underlined(at: 5))
+        XCTAssertTrue(rig.underlined(at: 2))
+    }
+
+    func testAnEditThatSwallowsASpanRemovesIt() {
+        let rig = Rig(text: "0123456789\n")
+        rig.refresh(set(1, (3..<5, true)))
+        rig.textView.insertText("X", replacementRange: NSRange(location: 2, length: 5))
+        XCTAssertEqual(rig.controller.underlines.spans, [])
+    }
+
+    func testTypingAtTheStartOfASpanMovesItAndDoesNotExtendIt() {
+        let rig = Rig(text: "0123456789\n")
+        rig.refresh(set(1, (4..<6, false)))
+        rig.textView.insertText("QQ", replacementRange: NSRange(location: 4, length: 0))
+        XCTAssertEqual(rig.controller.underlines.spans.map(\.range), [NSRange(location: 6, length: 2)])
+    }
+
+    // MARK: Drawn
+
+    func testTheUnderlineIsDrawnInItsColorUnderTheText() throws {
+        let rig = Rig(text: "abcdefghij klmnop\n")
+        rig.scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 100)
+        rig.textView.frame = NSRect(x: 0, y: 0, width: 500, height: 100)
+        func redPixels() throws -> Int {
+            let rep = try XCTUnwrap(rig.textView.bitmapImageRepForCachingDisplay(in: rig.textView.bounds))
+            rig.textView.cacheDisplay(in: rig.textView.bounds, to: rep)
+            var count = 0
+            for y in 0..<rep.pixelsHigh { for x in 0..<rep.pixelsWide {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                if c.redComponent > 0.8, c.greenComponent < 0.35, c.blueComponent < 0.35 { count += 1 }
+            } }
+            return count
+        }
+        let none = try redPixels()
+        rig.refresh(set(1, (0..<10, true)))
+        let some = try redPixels()
+        XCTAssertGreaterThan(some, none + 8, "red dots appear under the marked text")
+        rig.refresh(set(2))
+        XCTAssertEqual(try redPixels(), none, "and go when the next result has none")
     }
 }

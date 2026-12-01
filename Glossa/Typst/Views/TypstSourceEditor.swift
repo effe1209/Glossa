@@ -3,7 +3,7 @@
 //  Glossa
 //
 //  The source pane of a Typst tab: a plain `NSTextView` (TextKit 2, from
-//  `scrollableTextView()`) in a monospaced font, editing a `TypstBuffer`. Its undo is the
+//  `TypstSourceTextView`) in a monospaced font, editing a `TypstBuffer`. Its undo is the
 //  buffer's own `UndoManager`, so the Edit menu and the text view can never drive two stacks.
 //  Highlighting (`TypstHighlighter`) and diagnostic underlines (`TypstDiagnosticUnderlines`) are on it;
 //  indentation and Find build on it later (M4).
@@ -34,7 +34,6 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     /// Find's backend for this tab, when the tab has one. Set before the view is made.
     var find: TypstFindDriver?
     private var lastFocusToken = 0
-    private var lastInserted = NSRange(location: 0, length: 0)
 
     init(buffer: TypstBuffer) {
         self.buffer = buffer
@@ -56,7 +55,21 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     }
 
     func makeScrollView() -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        // What `NSTextView.scrollableTextView()` builds, with the text view our own, so that scrolling to the
+        // caret is minimal.
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
+        let contentSize = scrollView.contentSize
+        let made = TypstSourceTextView(usingTextLayoutManager: true)
+        made.minSize = NSSize(width: 0, height: contentSize.height)
+        made.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        made.isVerticallyResizable = true
+        made.isHorizontallyResizable = false
+        made.autoresizingMask = [.width]
+        made.textContainer?.containerSize = NSSize(width: contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+        made.textContainer?.widthTracksTextView = true
+        scrollView.documentView = made
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
         scrollView.automaticallyAdjustsContentInsets = false
@@ -82,7 +95,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         self.textView = textView
         highlighter.attach(textView)
         highlighter.highlightAll()
-        underlines.attach(textView)
+        if let source = textView as? TypstSourceTextView { underlines.attach(source) }
         find?.attach(self)
         return scrollView
     }
@@ -132,15 +145,13 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     // MARK: NSTextViewDelegate
 
     func textDidChange(_ notification: Notification) {
-        underlines.textEdited(inserted: lastInserted)
-        stripFindHighlight(inserted: lastInserted)
         syncBufferFromView()
         find?.sourceChanged()
     }
 
     func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
         let length = (replacementString as NSString?)?.length ?? 0
-        lastInserted = NSRange(location: affectedCharRange.location, length: length)
+        (textView as? TypstSourceTextView)?.noteEdit(range: affectedCharRange, replacementLength: length)
         highlighter.noteEdit(range: affectedCharRange, replacementLength: length)
         return true
     }

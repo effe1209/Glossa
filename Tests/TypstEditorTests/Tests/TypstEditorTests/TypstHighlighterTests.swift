@@ -28,7 +28,7 @@ final class TypstHighlighterTests: XCTestCase {
         }
 
         func color(at location: Int) -> NSColor? {
-            textView.textStorage?.attribute(.foregroundColor, at: location, effectiveRange: nil) as? NSColor
+            textView.renderingAttribute(.foregroundColor, at: location) as? NSColor
         }
 
         func settle() async { await highlighter.waitUntilIdle() }
@@ -116,13 +116,13 @@ final class TypstHighlighterTests: XCTestCase {
         let keyword = (rig.textView.string as NSString).range(of: "let").location
         XCTAssertTrue(same(rig.color(at: keyword), TypstHighlightTheme.color(for: .keyword)))
         let plain = (rig.textView.string as NSString).range(of: "plain").location
-        XCTAssertTrue(same(rig.color(at: plain), .labelColor))
+        XCTAssertTrue(same(rig.color(at: plain), nil))
     }
 
     func testTypingRecolorsTheEditedLine() async {
         let rig = Rig(text: "let x\n")
         await rig.settle()
-        XCTAssertTrue(same(rig.color(at: 0), .labelColor))
+        XCTAssertTrue(same(rig.color(at: 0), nil))
         rig.textView.insertText("#", replacementRange: NSRange(location: 0, length: 0))
         await rig.settle()
         XCTAssertTrue(same(rig.color(at: 1), TypstHighlightTheme.color(for: .keyword)))
@@ -149,7 +149,7 @@ final class TypstHighlighterTests: XCTestCase {
         rig.buffer.undo.manager.undo()
         await rig.settle()
         XCTAssertEqual(rig.textView.string, "x\n")
-        XCTAssertTrue(same(rig.color(at: 0), .labelColor))
+        XCTAssertTrue(same(rig.color(at: 0), nil))
     }
 
     func testAnOutsideReloadIsColored() async {
@@ -207,7 +207,7 @@ final class TypstHighlighterTests: XCTestCase {
         XCTAssertTrue(same(rig.color(at: 0), TypstHighlightTheme.color(for: .keyword)))
         rig.textView.insertText("", replacementRange: NSRange(location: 0, length: 1))
         await rig.settle()
-        XCTAssertTrue(same(rig.color(at: 0), .labelColor), "a line that stopped being code is plain again")
+        XCTAssertTrue(same(rig.color(at: 0), nil), "a line that stopped being code is plain again")
     }
 
     func testUndoBringsTheColorBack() async {

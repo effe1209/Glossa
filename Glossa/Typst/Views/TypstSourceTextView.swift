@@ -1,0 +1,183 @@
+//
+//  TypstSourceTextView.swift
+//  Glossa
+//
+//  The text view of the Typst source. It is a plain `NSTextView` (TextKit 2) with one change: scrolling
+//  to the caret is minimal. Left to itself, the view jumped by about half its height when the caret
+//  went past the bottom edge (Return on the last visible line), so the text seemed to move and vanish
+//  under the reader. Here the view moves only as far as keeps the caret a few lines inside the edge, and
+//  not at all when it already is. It also draws what decorates the text and must not touch it: the diagnostic
+//  underlines and Find's matches, from spans that follow the text as it is edited.
+//
+
+import AppKit
+
+/// A range Find's match is drawn behind, in UTF-16 units of the text.
+struct TypstMatchSpan: Equatable {
+    var range: NSRange
+    var isCurrent: Bool
+}
+
+final class TypstSourceTextView: NSTextView {
+    static var matchColor: NSColor { NSColor.findHighlightColor.withAlphaComponent(0.45) }
+    static var currentMatchColor: NSColor { NSColor.systemOrange.withAlphaComponent(0.6) }
+
+    /// Where the diagnostic underlines are drawn (see `TypstDiagnosticUnderlines`).
+    var underlineSpans: [TypstUnderlineSpan] = [] {
+        didSet { if underlineSpans != oldValue { needsDisplay = true } }
+    }
+    /// Where Find's matches are drawn (see `TypstSourceEditor+Find.swift`).
+    var matchSpans: [TypstMatchSpan] = [] {
+        didSet { if matchSpans != oldValue { needsDisplay = true } }
+    }
+
+    /// `range` was replaced by `replacementLength` units: the spans follow their text. What is left of a span
+    /// the edit cut into stays; what was inserted is not part of any.
+    func noteEdit(range: NSRange, replacementLength: Int) {
+        if !underlineSpans.isEmpty {
+            underlineSpans = Self.remap(underlineSpans, edited: range, replacementLength: replacementLength,
+                                        range: { $0.range }) { span, new in TypstUnderlineSpan(range: new, isError: span.isError) }
+        }
+        if !matchSpans.isEmpty {
+            matchSpans = Self.remap(matchSpans, edited: range, replacementLength: replacementLength,
+                                    range: { $0.range }) { span, new in TypstMatchSpan(range: new, isCurrent: span.isCurrent) }
+        }
+    }
+
+    static func remap<Span>(_ spans: [Span], edited: NSRange, replacementLength: Int,
+                            range: (Span) -> NSRange, make: (Span, NSRange) -> Span) -> [Span] {
+        let delta = replacementLength - edited.length
+        var result: [Span] = []
+        for span in spans {
+            let r = range(span)
+            let start = r.location, end = NSMaxRange(r)
+            if end <= edited.location {
+                result.append(span)
+            } else if start >= NSMaxRange(edited) {
+                result.append(make(span, NSRange(location: start + delta, length: r.length)))
+            } else {
+                if start < edited.location {
+                    result.append(make(span, NSRange(location: start, length: edited.location - start)))
+                }
+                if end > NSMaxRange(edited) {
+                    result.append(make(span, NSRange(location: edited.location + replacementLength, length: end - NSMaxRange(edited))))
+                }
+            }
+        }
+        return result
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        drawMatches(in: rect)
+    }
+
+    private func drawMatches(in dirtyRect: NSRect) {
+        guard !matchSpans.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        let origin = textContainerOrigin
+        for current in [false, true] {
+            (current ? Self.currentMatchColor : Self.matchColor).setFill()
+            for span in matchSpans where span.isCurrent == current {
+                guard let start = content.location(content.documentRange.location, offsetBy: span.range.location),
+                      let end = content.location(start, offsetBy: span.range.length),
+                      let textRange = NSTextRange(location: start, end: end) else { continue }
+                layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                    let rect = frame.offsetBy(dx: origin.x, dy: origin.y)
+                    if rect.intersects(dirtyRect) { NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 2, yRadius: 2).fill() }
+                    return true
+                }
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawUnderlines(in: dirtyRect)
+    }
+
+    private func drawUnderlines(in dirtyRect: NSRect) {
+        guard !underlineSpans.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        let origin = textContainerOrigin
+        for span in underlineSpans {
+            guard let start = content.location(content.documentRange.location, offsetBy: span.range.location),
+                  let end = content.location(start, offsetBy: span.range.length),
+                  let textRange = NSTextRange(location: start, end: end) else { continue }
+            let path = NSBezierPath()
+            path.lineWidth = 1.3
+            path.setLineDash([1.6, 2.2], count: 2, phase: 0)
+            path.lineCapStyle = .round
+            layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                let rect = frame.offsetBy(dx: origin.x, dy: origin.y)
+                if rect.intersects(dirtyRect.insetBy(dx: -2, dy: -4)) {
+                    path.move(to: NSPoint(x: rect.minX, y: rect.maxY - 1.5))
+                    path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - 1.5))
+                }
+                return true
+            }
+            guard !path.isEmpty else { continue }
+            TypstDiagnosticUnderlines.color(isError: span.isError).setStroke()
+            path.stroke()
+        }
+    }
+
+    /// How many lines of context stay between the caret and the edge it scrolled towards.
+    static let contextLines: CGFloat = 3
+
+    override func scrollRangeToVisible(_ range: NSRange) {
+        guard let scrollView = enclosingScrollView, let target = Self.rect(of: range, in: self) else {
+            super.scrollRangeToVisible(range)
+            return
+        }
+        let clip = scrollView.contentView
+        let insets = scrollView.contentInsets
+        let visibleTop = clip.bounds.minY + insets.top
+        let visibleBottom = clip.bounds.maxY - insets.bottom
+        let origin = Self.minimalOriginY(target: target, visibleTop: visibleTop, visibleBottom: visibleBottom,
+                                         currentOriginY: clip.bounds.origin.y, contextLines: Self.contextLines)
+        guard abs(origin - clip.bounds.origin.y) > 0.5 else { return }
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: origin))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// The vertical origin the clip view must have for `target` to sit inside the visible band with
+    /// `contextLines` of margin, moving as little as possible; the current origin if it already does.
+    /// A target taller than the band is aligned to its top.
+    static func minimalOriginY(target: NSRect, visibleTop: CGFloat, visibleBottom: CGFloat,
+                               currentOriginY: CGFloat, contextLines: CGFloat) -> CGFloat {
+        let height = visibleBottom - visibleTop
+        let margin = min(target.height * contextLines, max(0, (height - target.height) / 2))
+        if target.height + 2 * margin > height { return currentOriginY + (target.minY - margin - visibleTop) }
+        if target.minY < visibleTop + margin { return currentOriginY + (target.minY - margin - visibleTop) }
+        if target.maxY > visibleBottom - margin { return currentOriginY + (target.maxY + margin - visibleBottom) }
+        return currentOriginY
+    }
+
+    /// The rect of `range` in the view's coordinates: its text segments, or for a caret the line it sits on.
+    static func rect(of range: NSRange, in textView: NSTextView) -> NSRect? {
+        guard let layout = textView.textLayoutManager, let content = layout.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: range.location) else { return nil }
+        let end = content.location(start, offsetBy: range.length) ?? start
+        layout.ensureLayout(for: NSTextRange(location: start))
+        var union: NSRect?
+        if range.length > 0, let textRange = NSTextRange(location: start, end: end) {
+            layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                union = union.map { $0.union(frame) } ?? frame
+                return true
+            }
+        }
+        if union == nil, let fragment = layout.textLayoutFragment(for: start) {
+            // A caret: the line it sits on, which also covers an empty line and a wrapped paragraph's later lines.
+            let frame = fragment.layoutFragmentFrame
+            let offset = content.offset(from: fragment.rangeInElement.location, to: start)
+            let line = fragment.textLineFragments.last { $0.characterRange.location <= offset } ?? fragment.textLineFragments.first
+            union = line.map {
+                NSRect(x: frame.minX + $0.typographicBounds.minX, y: frame.minY + $0.typographicBounds.minY,
+                       width: max(1, $0.typographicBounds.width), height: $0.typographicBounds.height)
+            } ?? frame
+        }
+        guard var rect = union else { return nil }
+        rect.origin.x += textView.textContainerOrigin.x
+        rect.origin.y += textView.textContainerOrigin.y
+        return rect
+    }
+}
