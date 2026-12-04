@@ -56,6 +56,9 @@ struct DesignTokens {
     // MARK: - Layout
 
     static let sidebarWidth: CGFloat = 232
+    /// The room a held-open document sidebar takes beside the pages: its width and the margin on each side. The pages
+    /// make room for it rather than run under it; a sidebar that only peeks in still floats over them.
+    static let sidebarFootprint: CGFloat = sidebarWidth + spacingXS * 2
     static let thumbnailWidth: CGFloat = 120
     static let sidebarThumbnailWidth: CGFloat = sidebarWidth - 24
     static let dialogWidth: CGFloat = 300

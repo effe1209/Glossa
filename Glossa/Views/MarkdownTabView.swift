@@ -189,6 +189,9 @@ struct MarkdownTabView: View {
                     railTopInset: TopChromeView.height(toolbarScale: settingsManager.toolbarScale),
                     onShowSidebar: { showingOutline = true })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The outline takes its own room beside the editor rather than float over it.
+                .padding(.leading, isActive && showingOutline ? DesignTokens.sidebarFootprint : 0)
+                .animation(.easeInOut(duration: DesignTokens.animationFast), value: showingOutline)
             }
 
             FindOverlay(

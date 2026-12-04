@@ -71,6 +71,11 @@ struct PDFTabView: View {
         )
     }
 
+    private var pinnedSidebarInset: CGFloat {
+        guard showingOutline, isActive else { return 0 }
+        return DesignTokens.sidebarFootprint + (settingsManager.showNavigationRail ? NavigationRailView.laneWidth : 0)
+    }
+
     private var topChromeHeight: CGFloat {
         TopChromeView.height(toolbarScale: settingsManager.toolbarScale)
     }
@@ -91,10 +96,14 @@ struct PDFTabView: View {
                     onRequestFocus: onRequestFocus,
                     quoteHost: tabManager
                 )
+                // A pinned sidebar takes its own room beside the pages (the rail's lane too, which stays where it is);
+                // one that only peeks in floats over them.
+                .padding(.leading, pinnedSidebarInset)
             } else {
                 emptyState
             }
         }
+        .animation(.easeInOut(duration: DesignTokens.animationFast), value: pinnedSidebarInset)
         .ignoresSafeArea(.all, edges: .all)
         .task(id: pdfManager.documentURL) { await tabManager.refreshCitingNotes(for: tabID, pdf: pdfManager) }
         .onChange(of: tabManager.isResizingSplit) { _, resizing in

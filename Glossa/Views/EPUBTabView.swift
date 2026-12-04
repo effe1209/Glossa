@@ -71,9 +71,14 @@ struct EPUBTabView: View {
             ? DesignTokens.commentSidebarWidth + DesignTokens.spacingXS : 0
     }
 
-    /// Reflow to Fit and Zoom to Fit size the pages to the view less the panel.
+    /// The room the Contents sidebar takes at the leading edge, for the same reason.
+    private var contentsSidebarInset: CGFloat {
+        showingContents && content.book != nil ? DesignTokens.sidebarFootprint : 0
+    }
+
+    /// Reflow to Fit and Zoom to Fit size the pages to the view less the panels.
     private func reportViewport(fromNewView: Bool = false) {
-        content.viewportChanged(CGSize(width: viewSize.width - notesPanelInset, height: viewSize.height),
+        content.viewportChanged(CGSize(width: viewSize.width - notesPanelInset - contentsSidebarInset, height: viewSize.height),
                                 topInset: topChromeHeight, fromNewView: fromNewView)
     }
 
@@ -107,6 +112,7 @@ struct EPUBTabView: View {
             hasReportedSize = true
         }
         .onChange(of: notesPanelInset) { reportViewport() }
+        .onChange(of: contentsSidebarInset) { reportViewport() }
         .overlay(alignment: .topTrailing) {
             // PDF's comments slot: notes open beside the pages, never over them.
             ZStack(alignment: .topTrailing) {
@@ -204,7 +210,9 @@ struct EPUBTabView: View {
         readingSurface
             // The pages make room for the Notes panel rather than run under it.
             .padding(.trailing, notesPanelInset)
+            .padding(.leading, contentsSidebarInset)
             .animation(Self.notesReflowAnimation(reduceMotion: reduceMotion), value: notesPanelInset)
+            .animation(Self.notesReflowAnimation(reduceMotion: reduceMotion), value: contentsSidebarInset)
             .overlay {
                 // Continuous pages get PDF's rail down the leading edge once the
                 // reader zooms off the fit. Single pages and spreads turn
