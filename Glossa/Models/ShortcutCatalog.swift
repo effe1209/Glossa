@@ -202,6 +202,7 @@ enum ShortcutCatalog {
 
         // Typst: ⌘B is Bold in a note, so the two never meet.
         ShortcutAction(id: "typstCompile", title: "Compile", category: .typst, defaultShortcut: ShortcutModel(key: "b"), scope: .typst),
+        ShortcutAction(id: "typstExportPDF", title: "Export PDF", category: .typst, defaultShortcut: ShortcutModel(key: "e", control: true), scope: .typst),
         ShortcutAction(id: "typstShowInPreview", title: "Show in Preview", category: .typst, defaultShortcut: ShortcutModel(key: "p", option: true), scope: .typst),
         // Insert menu. The keys are the ones a note uses for the same thing (headings ⌥⌘1–3, lists ⇧⌘8 and ⇧⌘7,
         // table ⌥⌘T, link ⌘K, formulas ⌘E and ⇧⌘E): the scopes do not meet, so they never collide.

@@ -6,6 +6,7 @@
 
 pub mod autocomplete;
 pub mod diagnostics;
+pub mod export;
 pub mod ffi;
 pub mod fonts;
 pub mod highlight;

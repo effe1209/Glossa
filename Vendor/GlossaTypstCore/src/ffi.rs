@@ -52,6 +52,13 @@ pub const GT_ERR_STATE: i32 = 4;
 /// A folder could not be opened.
 pub const GT_ERR_IO: i32 = 5;
 
+/// The PDF the export makes: plain PDF (what the preview shows) ...
+pub const GT_PDF_STANDARD_DEFAULT: u32 = 0;
+/// ... or one that conforms to an archival standard, which Typst checks while it writes it.
+pub const GT_PDF_STANDARD_A_2B: u32 = 1;
+pub const GT_PDF_STANDARD_A_3B: u32 = 2;
+pub const GT_PDF_STANDARD_A_4: u32 = 3;
+
 /// Bytes owned by Rust. Empty is a null pointer with length 0.
 #[repr(C)]
 pub struct GtBuffer {
@@ -514,11 +521,30 @@ pub unsafe extern "C" fn gt_world_compile(world: *const GtWorld, generation: u64
 }
 
 fn compile(handle: &GtWorld, generation: u64) -> GtCompileOutput {
+    compile_with(handle, generation, &typst_pdf::PdfOptions::default())
+}
+
+/// The options that make a PDF of `standard`, or why there are none.
+fn pdf_options(standard: u32) -> Result<typst_pdf::PdfOptions, String> {
+    use typst_pdf::PdfStandard;
+    let list: &[PdfStandard] = match standard {
+        GT_PDF_STANDARD_DEFAULT => &[],
+        GT_PDF_STANDARD_A_2B => &[PdfStandard::A_2b],
+        GT_PDF_STANDARD_A_3B => &[PdfStandard::A_3b],
+        GT_PDF_STANDARD_A_4 => &[PdfStandard::A_4],
+        other => return Err(format!("unknown PDF standard {other}")),
+    };
+    let standards = typst_pdf::PdfStandards::new(list).map_err(|e| e.message().to_string())?;
+    // The time of the export: the archival standards refuse a PDF with no date.
+    Ok(typst_pdf::PdfOptions { standards, timestamp: crate::export::now(), ..typst_pdf::PdfOptions::default() })
+}
+
+fn compile_with(handle: &GtWorld, generation: u64, options: &typst_pdf::PdfOptions) -> GtCompileOutput {
     let started = Instant::now();
     let world = handle.world.read().unwrap_or_else(|e| e.into_inner());
     let warned = typst::compile::<PagedDocument>(&*world);
     let (status, pdf, list, document) = match warned.output {
-        Ok(document) => match typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()) {
+        Ok(document) => match typst_pdf::pdf(&document, options) {
             Ok(bytes) => (GT_OK, bytes, collect(&*world, &[], &warned.warnings), Some(document)),
             Err(errors) => (GT_ERR_COMPILE, Vec::new(), collect(&*world, &errors, &warned.warnings), None),
         },
@@ -537,6 +563,29 @@ fn compile(handle: &GtWorld, generation: u64) -> GtCompileOutput {
         diagnostics: GtBuffer::from_text(diagnostics_json(&list, false)),
         error: GtBuffer::EMPTY,
     }
+}
+
+/// Compiles the world's current text and makes its PDF as `standard` (`GT_PDF_STANDARD_*`): what Export PDF
+/// writes. Like `gt_world_compile` it answers `GT_OK` with the PDF, or `GT_ERR_COMPILE` with the diagnostics when the
+/// document has errors (and, for an archival standard, when the document cannot conform to it: the diagnostics say
+/// what stands in the way). It also becomes the last good preview, as a compilation does. An unknown standard is
+/// `GT_ERR_INVALID_ARG`.
+///
+/// # Safety
+/// `world` must be live.
+#[no_mangle]
+pub unsafe extern "C" fn gt_world_export_pdf(world: *const GtWorld, generation: u64, standard: u32) -> GtCompileOutput {
+    guard(
+        "gt_world_export_pdf",
+        || match world.as_ref() {
+            Some(world) => match pdf_options(standard) {
+                Ok(options) => compile_with(world, generation, &options),
+                Err(message) => GtCompileOutput::failure(generation, GT_ERR_INVALID_ARG, message),
+            },
+            None => GtCompileOutput::failure(generation, GT_ERR_INVALID_ARG, "null world"),
+        },
+        |message| GtCompileOutput::failure(generation, GT_ERR_PANIC, message),
+    )
 }
 
 /// What a click at (`x`, `y`) points on `page` of the last good preview (pages from 1,
@@ -821,6 +870,12 @@ mod tests {
             panics_into_a_status("gt_world_jump_from_click", || gt_world_jump_from_click(world, 1, 10.0, 10.0), ok);
             let (file, file_len) = s("main.typ");
             panics_into_a_status("gt_world_jump_from_cursor", || gt_world_jump_from_cursor(world, file, file_len, 2), ok);
+            test_hooks::panic_at(Some("gt_world_export_pdf"));
+            let failed_export = gt_world_export_pdf(world, 9, GT_PDF_STANDARD_DEFAULT);
+            assert_eq!(failed_export.status, GT_ERR_PANIC);
+            assert_eq!(failed_export.generation, 9);
+            gt_compile_output_free(failed_export);
+            test_hooks::panic_at(None);
             panics_into_a_status("gt_world_complete", || gt_world_complete(world, file, file_len, 2, 0), ok);
             let (code, code_len) = s("#let a = 1");
             panics_into_a_status("gt_highlight", || gt_highlight(code, code_len), ok);

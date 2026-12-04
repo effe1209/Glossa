@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import TypstCore
 
 struct TypstTabView: View {
     let tabID: UUID
@@ -55,6 +56,11 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        // Export PDF: say what was written.
+        .onChange(of: content.pdfExports) { _, notice in
+            guard let name = notice.name else { return }
+            tabManager.postTransientToast("Exported “\(name)” as \(notice.standard.title).")
+        }
         // Show in Preview: a hidden preview comes up; a place the preview does not have is said.
         .onChange(of: content.previewRequests) { _, _ in
             if !layout.showsPreview { tabManager.setTypstLayout(.split, for: tabID) }

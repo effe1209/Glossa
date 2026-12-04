@@ -444,8 +444,105 @@ fn the_checked_in_header_matches_the_exported_functions_and_constants() {
         ("GT_ERR_PANIC", GT_ERR_PANIC),
         ("GT_ERR_STATE", GT_ERR_STATE),
         ("GT_ERR_IO", GT_ERR_IO),
+        ("GT_PDF_STANDARD_DEFAULT", GT_PDF_STANDARD_DEFAULT as i32),
+        ("GT_PDF_STANDARD_A_2B", GT_PDF_STANDARD_A_2B as i32),
+        ("GT_PDF_STANDARD_A_3B", GT_PDF_STANDARD_A_3B as i32),
+        ("GT_PDF_STANDARD_A_4", GT_PDF_STANDARD_A_4 as i32),
     ] {
         assert!(header.contains(&format!("#define {name} {value}\n")), "{name} should be {value} in the header");
     }
     assert!(!header.contains("JSON_VERSION"), "an internal constant leaked into the header");
+}
+
+// MARK: - Exporting
+
+fn export(world: *const GtWorld, generation: u64, standard: u32) -> Compiled {
+    let out = unsafe { gt_world_export_pdf(world, generation, standard) };
+    let exported = Compiled {
+        status: out.status,
+        generation: out.generation,
+        pages: out.pages,
+        pdf: bytes(&out.pdf),
+        diagnostics: text(&out.diagnostics),
+        error: text(&out.error),
+    };
+    unsafe { gt_compile_output_free(out) };
+    exported
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn an_export_makes_the_pdf_of_the_current_text_not_the_files() {
+    let project = TempDir::new();
+    project.write("main.typ", format!("{PAGE}On disk\n"));
+    let fixture = Fixture::new(&project);
+    fixture.overlay("main.typ", &format!("{PAGE}Unsaved\n#pagebreak()\nSecond page\n"));
+    let out = export(fixture.world, 7, GT_PDF_STANDARD_DEFAULT);
+    assert_eq!(out.status, GT_OK, "{}", out.error);
+    assert_eq!(out.generation, 7);
+    assert_eq!(out.pages, 2, "the unsaved text, which has two pages, not the file's one");
+    assert!(out.pdf.starts_with(b"%PDF-"));
+    assert!(!contains(&out.pdf, "pdfaid"), "the default is not an archival PDF");
+}
+
+#[test]
+fn an_archival_standard_is_written_into_the_pdf() {
+    let project = TempDir::new();
+    let fixture = Fixture::new(&project);
+    fixture.overlay("main.typ", &format!("{PAGE}= Archive me\nSome text.\n"));
+    for (standard, part) in [(GT_PDF_STANDARD_A_2B, "2"), (GT_PDF_STANDARD_A_3B, "3"), (GT_PDF_STANDARD_A_4, "4")] {
+        let out = export(fixture.world, 1, standard);
+        assert_eq!(out.status, GT_OK, "standard {standard}: {} {}", out.error, out.diagnostics);
+        assert!(out.pdf.starts_with(b"%PDF-"));
+        assert!(contains(&out.pdf, "pdfaid:part"), "standard {standard} has PDF/A metadata");
+        assert!(contains(&out.pdf, &format!("<pdfaid:part>{part}</pdfaid:part>")), "standard {standard} is part {part}");
+    }
+}
+
+#[test]
+fn an_unknown_standard_is_an_invalid_argument_and_makes_no_file() {
+    let project = TempDir::new();
+    let fixture = Fixture::new(&project);
+    fixture.overlay("main.typ", &format!("{PAGE}Hello\n"));
+    let out = export(fixture.world, 3, 99);
+    assert_eq!(out.status, GT_ERR_INVALID_ARG);
+    assert!(out.pdf.is_empty());
+    assert!(out.error.contains("99"), "{}", out.error);
+    assert_eq!(out.generation, 3);
+}
+
+#[test]
+fn a_document_with_errors_exports_no_pdf_and_says_why() {
+    let project = TempDir::new();
+    let fixture = Fixture::new(&project);
+    fixture.overlay("main.typ", &format!("{PAGE}#let x = (1,\n"));
+    for standard in [GT_PDF_STANDARD_DEFAULT, GT_PDF_STANDARD_A_2B] {
+        let out = export(fixture.world, 2, standard);
+        assert_eq!(out.status, GT_ERR_COMPILE);
+        assert!(out.pdf.is_empty(), "no PDF from a document with errors");
+        assert!(out.diagnostics.contains("\"error\""), "{}", out.diagnostics);
+    }
+}
+
+#[test]
+fn exporting_without_a_world_is_an_invalid_argument() {
+    let out = unsafe { gt_world_export_pdf(ptr::null(), 5, GT_PDF_STANDARD_DEFAULT) };
+    assert_eq!(out.status, GT_ERR_INVALID_ARG);
+    assert_eq!(out.generation, 5);
+    unsafe { gt_compile_output_free(out) };
+}
+
+#[test]
+fn the_default_export_and_a_compilation_make_the_same_pdf() {
+    let project = TempDir::new();
+    let fixture = Fixture::new(&project);
+    fixture.overlay("main.typ", &format!("{PAGE}Same\n"));
+    let compiled = compile(fixture.world, 1);
+    let exported = export(fixture.world, 2, GT_PDF_STANDARD_DEFAULT);
+    assert_eq!((compiled.status, exported.status), (GT_OK, GT_OK));
+    assert_eq!(compiled.pages, exported.pages);
+    assert!(exported.pdf.starts_with(b"%PDF-"));
 }

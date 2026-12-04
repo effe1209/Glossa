@@ -243,6 +243,12 @@ struct GlossaApp: App {
         }
         .disabled(!canExportDocument)
 
+        // A Typst document: its PDF, as it compiles now.
+        let typstForExport = focusedTabManager?.activeTypstContent
+        Button("Export PDF…") { typstForExport?.exportPDF() }
+            .keyboardShortcut(typstForExport == nil ? nil : ShortcutModel.current(for: "typstExportPDF"))
+            .disabled(typstForExport?.canCompile != true || typstForExport?.isExportingPDF == true)
+
         if let epub = epubContent, focusedTabManager != nil {
             Divider()
             // A book's highlights and notes, as Markdown.

@@ -64,6 +64,26 @@ public struct TypstCompileOutput: Sendable {
     public var hasErrors: Bool { diagnostics.contains { $0.severity == .error } }
 }
 
+/// The PDF an export makes: plain PDF, or one that conforms to an archival standard (PDF/A), which Typst checks as it writes.
+public enum TypstPDFStandard: UInt32, CaseIterable, Sendable, Equatable {
+    case standard = 0
+    case pdfA2b = 1
+    case pdfA3b = 2
+    case pdfA4 = 3
+
+    /// What a menu or panel calls it.
+    public var title: String {
+        switch self {
+        case .standard: "PDF"
+        case .pdfA2b: "PDF/A-2b"
+        case .pdfA3b: "PDF/A-3b"
+        case .pdfA4: "PDF/A-4"
+        }
+    }
+
+    public var isArchival: Bool { self != .standard }
+}
+
 /// A place in the preview. Pages start at 1; points are 1/72 inch from the page's top-left.
 public struct TypstPreviewPosition: Equatable, Hashable, Sendable {
     public let page: Int

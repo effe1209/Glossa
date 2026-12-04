@@ -27,6 +27,31 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     private var jumpAnswer: TypstJump?
     var jumpRequests: [(page: Int, x: Double, y: Double)] { lock.withLock { jumpCalls } }
     func answerJumps(with value: TypstJump?) { lock.withLock { jumpAnswer = value } }
+    private var exportLog: [String] = []
+    private var exportStandards: [TypstPDFStandard] = []
+    private var exportOverlays: [String?] = []
+    private var exportFailure: TypstError?
+    /// How long an export takes, so a request that arrives meanwhile can be seen to wait.
+    var exportDelay: TimeInterval = 0
+    /// What happened, in order: "compile", "export-start", "export-end".
+    var events: [String] { lock.withLock { exportLog } }
+    var exportRequests: [TypstPDFStandard] { lock.withLock { exportStandards } }
+    var overlaysSeenByExports: [String?] { lock.withLock { exportOverlays } }
+    func failExports(_ error: TypstError?) { lock.withLock { exportFailure = error } }
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput {
+        let (delay, failure, overlay) = lock.withLock { () -> (TimeInterval, TypstError?, String?) in
+            exportLog.append("export-start")
+            exportStandards.append(standard)
+            let text = overlays["main.typ"]
+            exportOverlays.append(text)
+            return (exportDelay, exportFailure, text)
+        }
+        _ = overlay
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        lock.withLock { exportLog.append("export-end") }
+        if let failure { throw failure }
+        return TypstCompileOutput(generation: 0, pdf: Data("%PDF-1.7 \(standard.title)".utf8), pageCount: 1, diagnostics: [], duration: .zero)
+    }
 
     var compileCount: Int { lock.withLock { started.count } }
     var returnedCount: Int { lock.withLock { returned } }
@@ -65,6 +90,7 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
 
     func compile(generation: UInt64) throws -> TypstCompileOutput {
         let (hold, wait) = lock.withLock { () -> (Bool, TimeInterval) in
+            exportLog.append("compile")
             started.append(generation)
             overlaysAtCompile.append(overlays)
             running += 1
@@ -174,6 +200,79 @@ struct TypstCompileServiceTests {
         await closed.shutdownAndWait()
         #expect(try await closed.completions(path: "main.typ", text: "#", byteOffset: 1, explicit: false) == nil)
         #expect(fake.completionRequests.isEmpty)
+    }
+
+    // MARK: Exporting
+
+    @Test func anExportCompilesTheTextItIsGivenWithTheChosenStandard() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let output = try await service.exportPDF(path: "main.typ", text: "= Export me\n", standard: .pdfA2b)
+        #expect(output.pdf == Data("%PDF-1.7 PDF/A-2b".utf8))
+        #expect(fake.exportRequests == [.pdfA2b])
+        #expect(fake.overlaysSeenByExports == ["= Export me\n"], "the text as it is now, not as it was last compiled")
+        #expect(fake.compileCount == 0, "it is the export that compiles, not a separate run")
+        await service.shutdownAndWait()
+    }
+
+    @Test func anExportWaitsForACompilationThatIsRunning() async throws {
+        let fake = FakeCompiler()
+        fake.holdNext()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        await service.request(.save)
+        #expect(await waitUntil { fake.compileCount == 1 })
+        let export = Task { try await service.exportPDF(path: "main.typ", text: "= Late\n", standard: .standard) }
+        await quiet(250)
+        #expect(fake.exportRequests.isEmpty, "the world is busy: the export waits")
+        fake.release()
+        _ = try await export.value
+        #expect(fake.events == ["compile", "export-start", "export-end"])
+        await service.shutdownAndWait()
+    }
+
+    @Test func aRequestThatComesInDuringAnExportRunsAfterIt() async throws {
+        let fake = FakeCompiler()
+        fake.exportDelay = 0.4
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let export = Task { try await service.exportPDF(path: "main.typ", text: "= X\n", standard: .standard) }
+        #expect(await waitUntil { fake.events.contains("export-start") })
+        try await service.edit(path: "main.typ", text: "= Typed meanwhile\n")
+        _ = try await export.value
+        #expect(await waitUntil { fake.compileCount >= 1 })
+        #expect(fake.events == ["export-start", "export-end", "compile"], "the edit's compilation did not overlap the export")
+        await service.shutdownAndWait()
+    }
+
+    @Test func aFailedExportIsAnErrorAndTheServiceGoesOn() async throws {
+        let fake = FakeCompiler()
+        fake.failExports(.panic("boom"))
+        let service = TypstCompileService(compiler: fake, config: fast)
+        await #expect(throws: TypstError.panic("boom")) {
+            try await service.exportPDF(path: "main.typ", text: "x", standard: .standard)
+        }
+        fake.failExports(nil)
+        _ = try await service.exportPDF(path: "main.typ", text: "x", standard: .standard)
+        await service.request(.save)
+        #expect(await waitUntil { fake.compileCount == 1 }, "normal compilations still run")
+        await service.shutdownAndWait()
+    }
+
+    @Test func aClosedServiceExportsNothing() async throws {
+        let fake = FakeCompiler()
+        let service = TypstCompileService(compiler: fake, config: fast)
+        await service.shutdownAndWait()
+        await #expect(throws: TypstError.self) {
+            try await service.exportPDF(path: "main.typ", text: "x", standard: .standard)
+        }
+        #expect(fake.exportRequests.isEmpty)
+    }
+
+    @Test func aCompilerThatCannotExportSaysSo() async throws {
+        let service = TypstCompileService(compiler: CountingNothing(), config: fast)
+        await #expect(throws: TypstError.self) {
+            try await service.exportPDF(path: "main.typ", text: "x", standard: .standard)
+        }
+        await service.shutdownAndWait()
     }
 
     // MARK: Jumping
@@ -561,6 +660,9 @@ private final class CountingWorld: TypstCompiling, @unchecked Sendable {
     func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
         try world.previewTarget(file: file, byteOffset: byteOffset)
     }
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput {
+        try world.exportPDF(standard: standard)
+    }
 }
 
 @Suite("TypstCompileService with a real world")
@@ -675,5 +777,36 @@ struct TypstCompileServiceIntegrationTests {
         #expect(try await service.previewTarget(path: "main.typ", byteOffset: source.utf8.count - 3) == nil)
         await service.shutdownAndWait()
         #expect(try await service.previewTarget(path: "main.typ", byteOffset: titleByte) == nil, "a closed service answers nothing")
+    }
+
+    /// T5.4 with the real core: the PDF of the text as it is now, plain and as PDF/A, and none for a document with errors.
+    @Test func theRealCoreExportsPlainAndArchivalPDFsAndNoneForErrors() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("glossa-typstcore-export-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = "#set page(width: 10cm, height: 6cm, margin: 1cm)\n"
+        try (page + "On disk\n").write(to: folder.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+        let engine = try TypstEngine()
+        let counting = CountingWorld(try engine.makeWorld(root: folder, main: "main.typ"))
+        let service = TypstCompileService(compiler: counting, config: TypstCompileServiceConfig(debounce: .milliseconds(40), slowThreshold: .seconds(30), evictAge: 10))
+
+        let text = page + "= Unsaved title\n#pagebreak()\nSecond page\n"
+        let plain = try await service.exportPDF(path: "main.typ", text: text, standard: .standard)
+        #expect(plain.pageCount == 2, "the unsaved two-page text, not the file's one page")
+        let plainPDF = try #require(plain.pdf)
+        #expect(plainPDF.starts(with: Array("%PDF-".utf8)))
+        #expect(!plainPDF.contains(Data("pdfaid".utf8)))
+
+        for (standard, part) in [(TypstPDFStandard.pdfA2b, "2"), (.pdfA3b, "3"), (.pdfA4, "4")] {
+            let archival = try await service.exportPDF(path: "main.typ", text: text, standard: standard)
+            let data = try #require(archival.pdf, "\(standard.title): \(archival.diagnostics.map(\.message))")
+            #expect(data.contains(Data("<pdfaid:part>\(part)</pdfaid:part>".utf8)), "\(standard.title) says what it is")
+        }
+
+        let broken = try await service.exportPDF(path: "main.typ", text: page + "#let x = (1,\n", standard: .pdfA2b)
+        #expect(broken.pdf == nil)
+        #expect(broken.hasErrors)
+        await service.shutdownAndWait()
     }
 }

@@ -28,6 +28,8 @@ struct TypstToolbar: View {
                 .popover(isPresented: $showingInsert, arrowEdge: .bottom) {
                     TypstInsertBar(content: content) { showingInsert = false }
                 }
+            GlassToolbarButton(icon: "square.and.arrow.up", help: "Export a PDF", action: { content.exportPDF() },
+                               disabled: !content.canCompile || content.isExportingPDF, label: "Export PDF")
             Divider().frame(height: 16)
             ForEach(TypstTabLayout.allCases, id: \.self) { option in
                 GlassToolbarButton(icon: option.symbol, help: option.title, action: { onSelectLayout(option) },

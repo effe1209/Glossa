@@ -43,15 +43,24 @@ nonisolated protocol TypstCompiling: Sendable {
     /// Where the text at byte `byteOffset` of `file` landed in the last good preview (page from 1, then points from the
     /// page's top-left), or nil when that is not a place the layout kept. Optional: a compiler that cannot say, says nothing.
     func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)?
+    /// Compiles the current text and makes its PDF as `standard`. Optional: a compiler that cannot, says so.
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput
 }
 
 nonisolated extension TypstCompiling {
     func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? { nil }
     func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? { nil }
     func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? { nil }
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput {
+        throw TypstError.invalidArgument("this compiler cannot export a PDF")
+    }
 }
 
 nonisolated extension TypstWorld: TypstCompiling {
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput {
+        try exportPDF(standard: standard, generation: 0)
+    }
+
     func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
         try previewPositions(file: file, byteOffset: byteOffset).first.map { ($0.page, $0.x, $0.y) }
     }
@@ -180,6 +189,29 @@ actor TypstCompileService {
         return try await runOnLargeStackThread {
             Result { try compiler.jump(fromClickOnPage: page, x: x, y: y) }
         }.get()
+    }
+
+    /// Compiles `text` as the file `path` and makes its PDF as `standard`. Waits for a compilation that is running (it is
+    /// the same world), and no other starts until this one is done; a request that came in meanwhile runs after it. The
+    /// output is a compilation's: no PDF and the diagnostics for a document with errors.
+    func exportPDF(path: String, text: String, standard: TypstPDFStandard) async throws -> TypstCompileOutput {
+        guard !closed else { throw TypstError.state("the compiler has stopped") }
+        try compiler.setOverlay(path: path, text: text)
+        var waits = 0
+        while running, waits < 400 {
+            try? await Task.sleep(for: .milliseconds(50))
+            waits += 1
+        }
+        guard !closed else { throw TypstError.state("the compiler has stopped") }
+        guard !running else { throw TypstError.state("a compilation is taking too long") }
+        running = true
+        let compiler = compiler
+        let outcome = await runOnLargeStackThread {
+            Result { try compiler.exportPDF(standard: standard) }
+        }
+        running = false
+        if !closed, pending, debounceTask == nil { startRunIfPossible() }
+        return try outcome.get()
     }
 
     /// Where the text at byte `byteOffset` of `path` landed in the last good preview, or nil. Runs where compiling does.

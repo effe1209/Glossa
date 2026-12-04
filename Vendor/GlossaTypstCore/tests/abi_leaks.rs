@@ -57,6 +57,7 @@ fn cycle(dir: &str, round: usize) {
         gt_result_free(gt_world_jump_from_cursor(world, b"main.typ".as_ptr(), 8, 40));
         gt_result_free(gt_world_jump_from_click(world, 1, 30.0, 40.0));
         gt_result_free(gt_world_complete(world, b"main.typ".as_ptr(), 8, 20, 0));
+        gt_compile_output_free(gt_world_export_pdf(world, round as u64, GT_PDF_STANDARD_A_2B));
         gt_result_free(gt_highlight(source.as_ptr(), source.len()));
         gt_result_free(gt_highlight_range(source.as_ptr(), source.len(), 0, 10));
 

@@ -46,6 +46,11 @@ final class TypstContent {
         }
     }
 
+    /// True while an export is being asked for or made: a second one waits for it.
+    var isExportingPDF = false
+    /// The last PDF written: the tab says so when `token` changes.
+    var pdfExports = TypstPDFExportNotice(name: nil, standard: .standard, token: 0)
+
     /// Bumps when the reader asks to see the cursor's place in the preview: the tab shows the preview if it is hidden.
     private(set) var previewRequests = 0
     /// Bumps when a request found no place for the cursor's text in the preview.
@@ -328,4 +333,11 @@ extension TypstContent: TabDocument {
     func captureViewSnapshot() {}
     func restoreViewSnapshot() {}
     func clearSearchSnapshot() {}
+}
+
+/// A PDF that Export PDF has just written, for the toast.
+struct TypstPDFExportNotice: Equatable {
+    var name: String?
+    var standard: TypstPDFStandard
+    var token: Int
 }

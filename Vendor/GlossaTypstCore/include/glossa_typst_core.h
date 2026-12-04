@@ -28,6 +28,16 @@
 // A folder could not be opened.
 #define GT_ERR_IO 5
 
+// The PDF the export makes: plain PDF (what the preview shows) ...
+#define GT_PDF_STANDARD_DEFAULT 0
+
+// ... or one that conforms to an archival standard, which Typst checks while it writes it.
+#define GT_PDF_STANDARD_A_2B 1
+
+#define GT_PDF_STANDARD_A_3B 2
+
+#define GT_PDF_STANDARD_A_4 3
+
 // Settings and shared state for every world: the fonts, built once, and the packages.
 typedef struct GtEngine GtEngine;
 
@@ -172,6 +182,16 @@ GtResult gt_world_invalidate(const GtWorld *world, const uint8_t *path, uintptr_
 // # Safety
 // `world` must be live.
 GtCompileOutput gt_world_compile(const GtWorld *world, uint64_t generation);
+
+// Compiles the world's current text and makes its PDF as `standard` (`GT_PDF_STANDARD_*`): what Export PDF
+// writes. Like `gt_world_compile` it answers `GT_OK` with the PDF, or `GT_ERR_COMPILE` with the diagnostics when the
+// document has errors (and, for an archival standard, when the document cannot conform to it: the diagnostics say
+// what stands in the way). It also becomes the last good preview, as a compilation does. An unknown standard is
+// `GT_ERR_INVALID_ARG`.
+//
+// # Safety
+// `world` must be live.
+GtCompileOutput gt_world_export_pdf(const GtWorld *world, uint64_t generation, uint32_t standard);
 
 // What a click at (`x`, `y`) points on `page` of the last good preview (pages from 1,
 // points from the top-left). The JSON is described at `target_to_json`; `null` means nowhere.

@@ -48,7 +48,17 @@ public final class TypstWorld: @unchecked Sendable {
     /// A document with errors is a normal result (no PDF, diagnostics that say why). This throws
     /// only if the call itself failed. `generation` comes back unchanged in the output.
     public func compile(generation: UInt64) throws -> TypstCompileOutput {
-        let output = gt_world_compile(handle, generation)
+        try read(gt_world_compile(handle, generation))
+    }
+
+    /// Compiles the project's current text and makes its PDF as `standard`: what Export PDF writes. The output is
+    /// a compilation's: no PDF and diagnostics for a document with errors, which for an archival standard include
+    /// what keeps the document from conforming to it. The PDF carries the time it was made.
+    public func exportPDF(standard: TypstPDFStandard, generation: UInt64) throws -> TypstCompileOutput {
+        try read(gt_world_export_pdf(handle, generation, standard.rawValue))
+    }
+
+    private func read(_ output: GtCompileOutput) throws -> TypstCompileOutput {
         defer { gt_compile_output_free(output) }
         if let error = TypstError(status: output.status, message: string(of: output.error)) {
             throw error
