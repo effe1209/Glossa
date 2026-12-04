@@ -12,6 +12,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case notes
     case books
     case annotations
+    case typst
     case shortcuts
 
     var id: Self { self }
@@ -22,6 +23,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notes: "Notes"
         case .books: "Books"
         case .annotations: "Highlights & Comments"
+        case .typst: "Typst"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -32,6 +34,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .notes: "doc.text"
         case .books: "book"
         case .annotations: "highlighter"
+        case .typst: "function"
         case .shortcuts: "keyboard"
         }
     }
@@ -68,6 +71,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
              ("Underline colors", "presets markup"),
              ("Comment colors", "presets notes"),
              ("Reset colors", "defaults")]
+        case .typst:
+            [("Export PDF on save", "typst pdf write automatically every time save next to the file"),
+             ("PDF format", "typst pdf/a archive standard 2b 3b 4 export")]
         case .shortcuts:
             [("Reset all shortcuts", "defaults keyboard")]
         }

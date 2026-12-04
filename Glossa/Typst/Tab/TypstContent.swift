@@ -46,6 +46,44 @@ final class TypstContent {
         }
     }
 
+    /// Export on save: whether it is on and the format (set by the host from Settings), how to ask for the folder, and what
+    /// the last export said.
+    @ObservationIgnored var exportOnSavePolicy: () -> (enabled: Bool, standard: TypstPDFStandard) = { (false, .standard) }
+    @ObservationIgnored var requestFolderAccess: ((URL) -> URL?)?
+    var autoExportNotice = TypstAutoExportNotice(message: nil, token: 0)
+    @ObservationIgnored private var hasToldAnExport = false
+
+    @ObservationIgnored private(set) lazy var autoExporter = TypstAutoExporter(TypstAutoExporter.Seams(
+        policy: { [weak self] in self?.exportOnSavePolicy() ?? (false, .standard) },
+        compile: { [weak self] standard in
+            guard let compilation = self?.compilation else { throw TypstError.state("the document has not been compiled yet") }
+            return try await compilation.exportPDF(standard: standard)
+        },
+        requestFolderAccess: { [weak self] folder in
+            guard let granted = self?.requestFolderAccess?(folder) else { return nil }
+            self?.documentFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
+            return granted
+        },
+        notify: { [weak self] event in self?.autoExported(event) }))
+
+    /// The document was just saved: its PDF is written too, when the setting says so.
+    private func exportAfterSave() {
+        guard let url = buffer.url else { return }
+        autoExporter.documentSaved(at: url)
+    }
+
+    private func autoExported(_ event: TypstAutoExporter.Event) {
+        switch event {
+        case .exported(let url):
+            // Said the first time only: every later save would repeat it.
+            guard !hasToldAnExport else { return }
+            hasToldAnExport = true
+            autoExportNotice = TypstAutoExportNotice(message: "Saved and exported “\(url.lastPathComponent)”.", token: autoExportNotice.token + 1)
+        case .failed(let reason):
+            autoExportNotice = TypstAutoExportNotice(message: "PDF not updated: \(reason).", token: autoExportNotice.token + 1)
+        }
+    }
+
     /// True while an export is being asked for or made: a second one waits for it.
     var isExportingPDF = false
     /// The last PDF written: the tab says so when `token` changes.
@@ -163,9 +201,9 @@ final class TypstContent {
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.
     @ObservationIgnored private(set) var fileAccess: MarkdownFileAccess?
-    /// The access the reader gave to the document's folder, so that pictures can be copied next to it (see
-    /// `TypstImageInsertion`). Held for as long as the content lives, like `fileAccess`.
-    @ObservationIgnored var imageFolderAccess: MarkdownFileAccess?
+    /// The access the reader gave to the document's folder, so that pictures and the exported PDF can be written next to it (see
+    /// `TypstImageInsertion` and `TypstAutoExporter`). Held for as long as the content lives, like `fileAccess`.
+    @ObservationIgnored var documentFolderAccess: MarkdownFileAccess?
 
     /// Set by the host after the user agreed to overwrite a file that had damaged UTF-8 bytes.
     @ObservationIgnored private var overwriteOfDamagedBytesConfirmed = false
@@ -226,9 +264,10 @@ final class TypstContent {
     /// scoped location after this.
     func cleanup() {
         recoverySession?.retire()
+        autoExporter.stop()
         compilation?.stop()
         fileAccess = nil
-        imageFolderAccess = nil
+        documentFolderAccess = nil
     }
 }
 
@@ -269,11 +308,13 @@ extension TypstContent: TabDocument {
     @discardableResult
     func saveSync() -> Bool {
         guard canWriteInPlace else { return false }
-        guard buffer.isDirty else { return true }
+        // Saving a document that has not changed still refreshes its PDF, when that is on: the command was given.
+        guard buffer.isDirty else { exportAfterSave(); return true }
         do {
             try buffer.save()
             compilation?.documentSaved()
             recoverySession?.checkpoint()
+            exportAfterSave()
             return true
         } catch {
             logger.error("Typst save failed: \(error.localizedDescription)")
@@ -294,6 +335,7 @@ extension TypstContent: TabDocument {
         fileAccess = access
         compilation?.locationChanged()
         recoverySession?.checkpoint()
+        exportAfterSave()
         return true
     }
 
@@ -339,5 +381,11 @@ extension TypstContent: TabDocument {
 struct TypstPDFExportNotice: Equatable {
     var name: String?
     var standard: TypstPDFStandard
+    var token: Int
+}
+
+/// What the last export on save said, for the toast.
+struct TypstAutoExportNotice: Equatable {
+    var message: String?
     var token: Int
 }

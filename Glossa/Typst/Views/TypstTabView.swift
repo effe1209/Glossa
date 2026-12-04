@@ -56,6 +56,10 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        // Export on save: the first PDF written, and a PDF that could not be updated.
+        .onChange(of: content.autoExportNotice) { _, notice in
+            if let message = notice.message { tabManager.postTransientToast(message, duration: 3) }
+        }
         // Export PDF: say what was written.
         .onChange(of: content.pdfExports) { _, notice in
             guard let name = notice.name else { return }

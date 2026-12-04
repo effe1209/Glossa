@@ -31,6 +31,12 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
         set { lock.withLock { _jumpAnswer = newValue } }
     }
     var jumps: [(page: Int, x: Double, y: Double)] { lock.withLock { _jumps } }
+    private var _exports: [TypstPDFStandard] = []
+    var exports: [TypstPDFStandard] { lock.withLock { _exports } }
+    func exportPDF(standard: TypstPDFStandard) throws -> TypstCompileOutput {
+        lock.withLock { _exports.append(standard) }
+        return TypstCompileOutput(generation: 0, pdf: Data("%PDF-1.7 exported as \(standard.title)".utf8), pageCount: 1, diagnostics: [], duration: .zero)
+    }
     private var _targets: [Int: (page: Int, x: Double, y: Double)] = [:]
     private var _targetQueries: [Int] = []
     /// What the compiler says about the text at a byte offset; nothing for any other.
@@ -576,5 +582,109 @@ final class TypstShowInPreviewTests: XCTestCase {
         let shown = await waitUntil(timeout: 5) { content.canShowInPreview }
         XCTAssertTrue(shown)
         content.cleanup()
+    }
+}
+
+// MARK: - Export on save (T5.5)
+
+@MainActor
+final class TypstExportOnSaveTests: XCTestCase {
+    private var box: Sandbox!
+
+    override func setUpWithError() throws { box = try Sandbox() }
+    override func tearDown() async throws { box.remove() }
+
+    private func started(_ text: String = "= Hi\n", name: String = "Report.typ", factory: Factory,
+                         enabled: Bool = true, standard: TypstPDFStandard = .standard) async throws -> TypstContent {
+        let url = try box.file(name, text)
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.exportOnSavePolicy = { (enabled, standard) }
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 && !content.isCompiling }
+        return content
+    }
+
+    private func pdf(_ name: String = "Report.pdf") -> String? {
+        try? String(contentsOf: box.url.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    func testSavingWritesThePDFBesideTheFileAndSaysSoTheFirstTimeOnly() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory)
+        content.buffer.replaceText("= Changed\n")
+        XCTAssertTrue(content.saveSync())
+        await eventually { self.pdf() != nil }
+        XCTAssertEqual(pdf(), "%PDF-1.7 exported as PDF")
+        await eventually { content.autoExportNotice.token == 1 }
+        XCTAssertEqual(content.autoExportNotice.message, "Saved and exported “Report.pdf”.")
+
+        content.buffer.replaceText("= Changed again\n")
+        XCTAssertTrue(content.saveSync())
+        await eventually { factory.compiler.exports.count == 2 }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(content.autoExportNotice.token, 1, "later saves are quiet")
+        content.cleanup()
+    }
+
+    func testTheChosenFormatIsUsed() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory, standard: .pdfA2b)
+        content.buffer.replaceText("= x\n")
+        _ = content.saveSync()
+        await eventually { self.pdf() != nil }
+        XCTAssertEqual(factory.compiler.exports, [.pdfA2b])
+        XCTAssertEqual(pdf(), "%PDF-1.7 exported as PDF/A-2b")
+        content.cleanup()
+    }
+
+    func testWhenOffASaveWritesNoPDF() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory, enabled: false)
+        content.buffer.replaceText("= x\n")
+        XCTAssertTrue(content.saveSync())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(pdf())
+        XCTAssertTrue(factory.compiler.exports.isEmpty)
+        content.cleanup()
+    }
+
+    func testSavingADocumentThatHasNotChangedStillRefreshesThePDF() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory)
+        XCTAssertFalse(content.buffer.isDirty)
+        XCTAssertTrue(content.saveSync())
+        await eventually { self.pdf() != nil }
+        content.cleanup()
+    }
+
+    func testSaveAsExportsUnderTheNewName() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory)
+        let target = box.url.appendingPathComponent("Copy.typ")
+        XCTAssertTrue(content.saveAsSync(to: target, isSecurityScoped: false))
+        await eventually { self.pdf("Copy.pdf") != nil }
+        XCTAssertNil(pdf("Report.pdf"))
+        content.cleanup()
+    }
+
+    func testAnUntitledDocumentHasNowhereToExportTo() async throws {
+        let factory = Factory()
+        let content = TypstContent(makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.exportOnSavePolicy = { (true, .standard) }
+        content.beginCompiling()
+        XCTAssertFalse(content.saveSync(), "an untitled buffer is not saved in place")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(factory.compiler.exports.isEmpty)
+        content.cleanup()
+    }
+
+    func testClosingTheTabStopsAPendingExportQuietly() async throws {
+        let factory = Factory()
+        let content = try await started(factory: factory)
+        content.buffer.replaceText("= x\n")
+        _ = content.saveSync()
+        content.cleanup()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(content.autoExportNotice.token, 0, "nothing is said for a tab that is gone")
     }
 }

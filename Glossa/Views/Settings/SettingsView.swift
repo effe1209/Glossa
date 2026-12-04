@@ -125,6 +125,7 @@ struct SettingsView: View {
         case .notes: NotesSettingsTab()
         case .books: BooksSettingsTab()
         case .annotations: AnnotationsSettingsTab()
+        case .typst: TypstSettingsTab()
         case .shortcuts: ShortcutsSettingsTab(query: $shortcutQuery)
         }
     }

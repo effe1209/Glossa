@@ -9,6 +9,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import Observation
+import TypstCore
 import os.log
 
 /// The color scheme the Markdown editor renders in, independent of the system
@@ -157,6 +158,8 @@ final class SettingsManager {
         static let markdownPageMeasure = "glossa.markdown.pageMeasure"
         static let legacyMarkdownPageMeasure = "settings.markdownPageMeasure"
         static let markdownShowsHiddenContentRow = "settings.markdownShowsHiddenContentRow"
+        static let typstExportsOnSave = "glossa.typst.exportOnSave"
+        static let typstPDFStandard = "glossa.typst.pdfStandard"
     }
 
     /// The app-default Markdown editor font. PINNED to the engine's own default
@@ -347,6 +350,20 @@ final class SettingsManager {
             if !isLoading {
                 defaults.set(showTooltips, forKey: Keys.showTooltips)
             }
+        }
+    }
+
+    /// Typst: write the PDF next to the file every time it is saved (`TypstAutoExporter`). Off by default.
+    var typstExportsOnSave = false {
+        didSet {
+            if !isLoading { defaults.set(typstExportsOnSave, forKey: Keys.typstExportsOnSave) }
+        }
+    }
+
+    /// Typst: the PDF an export makes, plain or one of the PDF/A standards; used by Export PDF and by export on save.
+    var typstPDFStandard = TypstPDFStandard.standard {
+        didSet {
+            if !isLoading { defaults.set(Int(typstPDFStandard.rawValue), forKey: Keys.typstPDFStandard) }
         }
     }
 
@@ -656,6 +673,8 @@ final class SettingsManager {
         if defaults.object(forKey: Keys.markdownShowsHiddenContentRow) != nil {
             markdownShowsHiddenContentRow = defaults.bool(forKey: Keys.markdownShowsHiddenContentRow)
         }
+        typstExportsOnSave = defaults.bool(forKey: Keys.typstExportsOnSave)
+        typstPDFStandard = TypstPDFStandard(rawValue: UInt32(clamping: defaults.integer(forKey: Keys.typstPDFStandard))) ?? .standard
     }
 
     private func savePresets(_ presets: [ColorPreset], forKey key: String) {

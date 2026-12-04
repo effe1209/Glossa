@@ -17,8 +17,8 @@ extension TypstContent {
         let seams = TypstImageInsertion.Seams(
             pickImage: { Self.pickImage() },
             requestFolderAccess: { [weak self] folder in
-                guard let granted = Self.pickFolder(startingAt: folder) else { return nil }
-                self?.imageFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
+                guard let granted = Self.pickFolder(startingAt: folder, purpose: "copy images into an assets folder next to this document") else { return nil }
+                self?.documentFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
                 return granted
             },
             tell: { title, message in Self.alert(title, message) }
@@ -40,10 +40,11 @@ extension TypstContent {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
-    private static func pickFolder(startingAt folder: URL) -> URL? {
+    /// Asks the reader to allow the document's folder, so that the app can write `purpose` there.
+    static func pickFolder(startingAt folder: URL, purpose: String) -> URL? {
         let panel = NSOpenPanel()
         panel.title = "Allow Access to the Document’s Folder"
-        panel.message = "Glossa needs your permission to copy images into an assets folder next to this document. Choose the folder that contains it."
+        panel.message = "Glossa needs your permission to \(purpose). Choose the folder that contains it."
         panel.prompt = "Allow Access"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true

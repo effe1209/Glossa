@@ -12,12 +12,10 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum TypstExportPanel {
-    /// Where the last choice of standard is kept.
-    static let standardKey = "glossa.typst.pdfStandard"
-
+    /// The format last chosen: a setting, shared with export on save.
     static var rememberedStandard: TypstPDFStandard {
-        get { TypstPDFStandard(rawValue: UInt32(clamping: UserDefaults.standard.integer(forKey: standardKey))) ?? .standard }
-        set { UserDefaults.standard.set(Int(newValue.rawValue), forKey: standardKey) }
+        get { SettingsManager.shared.typstPDFStandard }
+        set { SettingsManager.shared.typstPDFStandard = newValue }
     }
 
     /// Runs the panel for the document called `title` in `directory`; nil if the reader cancels.

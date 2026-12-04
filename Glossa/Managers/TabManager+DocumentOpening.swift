@@ -152,7 +152,7 @@ extension TabManager {
     func newTypstDocument() {
         if isEditingPages { isEditingPages = false }
         let content = TypstContent()
-        startTypstRecovery(content)
+        configureTypst(content)
         if let activeID = activeTabID, let session = sessions[activeID],
            session.contentKind == .pdf,
            session.canReplaceWithoutPrompt, !isAwaitingPassword(for: activeID) {
@@ -410,6 +410,12 @@ extension TabManager {
         content.startRecovery(store: .shared)
     }
 
+    /// What every Typst tab gets when it is made.
+    private func configureTypst(_ content: TypstContent) {
+        startTypstRecovery(content)
+        content.configureExportOnSave()
+    }
+
     /// A recovered Typst draft is a separate untitled document. Its original file remains untouched and the
     /// normal Save As and close confirmation still apply.
     func restoreRecoveredTypst(_ record: TypstRecoveryStore.Record) {
@@ -423,7 +429,7 @@ extension TabManager {
     private func loadTypstContent(from url: URL, isSecurityScoped: Bool) -> TypstContent? {
         do {
             let content = try TypstContent(contentsOf: url, isSecurityScoped: isSecurityScoped)
-            startTypstRecovery(content)
+            configureTypst(content)
             return content
         } catch {
             if case TypstBuffer.LoadError.notText = error {

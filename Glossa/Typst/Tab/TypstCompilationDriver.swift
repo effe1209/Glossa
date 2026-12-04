@@ -161,6 +161,12 @@ final class TypstCompilationDriver {
     /// Compiles the buffer's text now and makes its PDF as `standard` (what Export PDF writes). Throws when the compiler
     /// is not running.
     func exportPDF(standard: TypstPDFStandard) async throws -> TypstCompileOutput {
+        // After Save As the compiler is made again for the new folder: wait for it instead of failing.
+        var waits = 0
+        while hasStarted, failure == nil, service == nil, waits < 200 {
+            try? await Task.sleep(for: .milliseconds(50))
+            waits += 1
+        }
         guard hasStarted, failure == nil, let service else { throw TypstError.state("the document has not been compiled yet") }
         return try await service.exportPDF(path: location.main, text: buffer.text, standard: standard)
     }

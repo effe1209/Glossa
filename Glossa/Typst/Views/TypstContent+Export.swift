@@ -10,6 +10,12 @@ import AppKit
 import TypstCore
 
 extension TypstContent {
+    /// Hooks export on save to Settings and to the real panel that asks for the folder.
+    func configureExportOnSave() {
+        exportOnSavePolicy = { (SettingsManager.shared.typstExportsOnSave, SettingsManager.shared.typstPDFStandard) }
+        requestFolderAccess = { Self.pickFolder(startingAt: $0, purpose: "write the exported PDF next to this document") }
+    }
+
     /// Asks where to export and as which PDF, then exports. What happened is said by an alert, or, on success, by `pdfExports`.
     func exportPDF() {
         guard !isExportingPDF else { return }
