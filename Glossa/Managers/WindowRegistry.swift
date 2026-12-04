@@ -393,6 +393,16 @@ final class WindowRegistry {
         return true
     }
 
+    /// Brings forward the tab that shows the Typst project holding `url` (a file in its folder), in whichever window
+    /// has it. Returns `true` if there was one (the caller should not open the file again).
+    func activateExistingProject(containing url: URL, bringsToFront: Bool = true) -> Bool {
+        guard let project = TypstProjectManager.shared.project(containing: url),
+              let tabID = project.tabID, let owner = project.owner as? TabManager,
+              entries.values.contains(where: { $0.tabManager === owner && $0.window != nil }) else { return false }
+        if bringsToFront { activate(tabID, in: owner) } else { owner.selectTab(tabID) }
+        return true
+    }
+
     /// Resolve exact content ownership again after a modal panel or window move.
     /// The fallback keeps the same boundary usable by a not-yet-hosted manager.
     func owner(of session: TabSession, document: any TabDocument, fallback: TabManager? = nil) -> TabManager? {
