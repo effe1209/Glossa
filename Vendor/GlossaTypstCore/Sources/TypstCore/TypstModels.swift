@@ -71,6 +71,26 @@ public struct TypstPreviewPosition: Equatable, Hashable, Sendable {
     public let y: Double
 }
 
+/// One option the editor can offer while typing.
+public struct TypstCompletion: Equatable, Hashable, Sendable, Decodable {
+    /// What it completes to; unknown names (from a newer core) are kept as they are.
+    public let kind: String
+    /// What the list shows.
+    public let label: String
+    /// What replaces the typed text, possibly with snippet markers like `${name}`; the label when nil.
+    public let apply: String?
+    /// A short description, at most a sentence.
+    public let detail: String?
+    /// For a symbol, the character it stands for.
+    public let symbol: String?
+}
+
+/// The options at a cursor: they replace the text from `fromByteOffset` up to the cursor.
+public struct TypstCompletions: Equatable, Sendable {
+    public let fromByteOffset: Int
+    public let items: [TypstCompletion]
+}
+
 /// Where a click in the preview leads.
 public enum TypstJump: Equatable, Sendable {
     /// A place in a source file (`package` is nil for the project's own).

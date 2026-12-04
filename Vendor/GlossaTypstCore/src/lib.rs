@@ -4,6 +4,7 @@
 //! packages, diagnostics, highlighting and jump-to-source are added by the M2 tasks;
 //! see `docs/typst/M0-spike.md` for the decisions behind them.
 
+pub mod autocomplete;
 pub mod diagnostics;
 pub mod ffi;
 pub mod fonts;

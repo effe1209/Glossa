@@ -30,6 +30,7 @@ use typst_layout::PagedDocument;
 
 use crate::diagnostics::{collect, to_json as diagnostics_json};
 use crate::fonts::{Fonts, FontsBuilder};
+use crate::autocomplete::{complete, to_json as completions_json};
 use crate::highlight::{highlight, highlight_range, to_json as highlight_json};
 use crate::jump::{from_click, from_cursor, positions_to_json, target_to_json};
 use crate::packages::{Packages, PackagesConfig};
@@ -582,6 +583,34 @@ pub unsafe extern "C" fn gt_world_jump_from_cursor(
     })
 }
 
+/// What can be typed at byte `offset` of `file`, as JSON (`autocomplete.rs`). It reads the
+/// world's current text of the file (set the unsaved text with `gt_world_set_overlay` first) and
+/// the last good preview. `completions` is `null` when there is nothing to offer. `explicit` is
+/// non-zero for a completion asked for with a key instead of one that came from typing.
+///
+/// # Safety
+/// `file` must point to `len` readable bytes; `world` must be live.
+#[no_mangle]
+pub unsafe extern "C" fn gt_world_complete(
+    world: *const GtWorld,
+    file: *const u8,
+    len: usize,
+    offset: usize,
+    explicit: u8,
+) -> GtResult {
+    guard_result("gt_world_complete", || {
+        let Some(handle) = world.as_ref() else { return GtResult::err(GT_ERR_INVALID_ARG, "null world") };
+        let file = match text_arg(file, len, "file") {
+            Ok(f) => f,
+            Err(e) => return GtResult::err(GT_ERR_INVALID_ARG, e),
+        };
+        let world = handle.world.read().unwrap_or_else(|e| e.into_inner());
+        let document = lock(&handle.last_document);
+        let result = complete(&world, document.as_ref(), file, offset, explicit != 0);
+        GtResult::json(completions_json(result.as_ref(), false))
+    })
+}
+
 // MARK: - Highlighting
 
 /// The syntax-highlighting spans of `text` as JSON (`highlight.rs`). Needs no engine.
@@ -792,6 +821,7 @@ mod tests {
             panics_into_a_status("gt_world_jump_from_click", || gt_world_jump_from_click(world, 1, 10.0, 10.0), ok);
             let (file, file_len) = s("main.typ");
             panics_into_a_status("gt_world_jump_from_cursor", || gt_world_jump_from_cursor(world, file, file_len, 2), ok);
+            panics_into_a_status("gt_world_complete", || gt_world_complete(world, file, file_len, 2, 0), ok);
             let (code, code_len) = s("#let a = 1");
             panics_into_a_status("gt_highlight", || gt_highlight(code, code_len), ok);
             panics_into_a_status("gt_highlight_range", || gt_highlight_range(code, code_len, 0, 4), ok);

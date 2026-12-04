@@ -283,4 +283,53 @@ struct TypstCoreTests {
         try world.setOverlay(path: "main.typ", text: "日本語 é 😀 \u{0}")
         _ = try world.compile(generation: 2)
     }
+
+    // MARK: Completing
+
+    /// Completions at the `|` of `fixture`, which is the unsaved text of the file.
+    private func completions(_ fixture: String, explicit: Bool = false) throws -> TypstCompletions? {
+        let project = try Project()
+        let world = try makeWorld(project)
+        let marker = try #require(fixture.firstIndex(of: "|"))
+        let text = fixture.replacingOccurrences(of: "|", with: "")
+        let offset = fixture[..<marker].utf8.count
+        try world.setOverlay(path: "main.typ", text: text)
+        return try world.completions(file: "main.typ", byteOffset: offset, explicit: explicit)
+    }
+
+    @Test func functionsAreOfferedAfterAHashWithTheirReplacementRange() throws {
+        let found = try #require(try completions("#hea|"))
+        #expect(found.fromByteOffset == 1)
+        let heading = try #require(found.items.first { $0.label == "heading" })
+        #expect(heading.kind == "func")
+        #expect(found.items.allSatisfy { $0.label.lowercased().contains("hea") })
+    }
+
+    @Test func parametersAreOfferedInsideACall() throws {
+        let found = try #require(try completions("#text(si|)"))
+        #expect(found.items.contains { $0.label == "size" && $0.kind == "param" })
+    }
+
+    @Test func mathOffersFunctionsAndSymbols() throws {
+        let functions = try #require(try completions("$ fra| $"))
+        #expect(functions.items.contains { $0.label == "frac" })
+        let symbols = try #require(try completions("$ arro| $"))
+        let arrow = try #require(symbols.items.first { $0.kind == "symbol" })
+        #expect(arrow.symbol?.isEmpty == false)
+    }
+
+    @Test func positionsAreBytesNotCharacters() throws {
+        // `é` and the emoji take 2 and 4 bytes: the replacement range still starts right after the #.
+        let found = try #require(try completions("é😀 #hea|"))
+        #expect(found.fromByteOffset == "é😀 #".utf8.count)
+    }
+
+    @Test func plainTextAndBadOffsetsOfferNothing() throws {
+        #expect(try completions("just words|")?.items.isEmpty ?? true)
+        let project = try Project()
+        let world = try makeWorld(project)
+        try world.setOverlay(path: "main.typ", text: "#hea")
+        #expect(try world.completions(file: "main.typ", byteOffset: 999) == nil)
+        #expect(try world.completions(file: "main.typ", byteOffset: -1) == nil)
+    }
 }

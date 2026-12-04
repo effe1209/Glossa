@@ -81,6 +81,17 @@ public final class TypstWorld: @unchecked Sendable {
             TypstPreviewPosition(page: $0.page, x: $0.x, y: $0.y)
         }
     }
+
+    /// What can be typed at byte `byteOffset` of `file`, narrowed to what was typed since the start of the
+    /// word, or nil when there is nothing to offer. It reads the world's current text of the file, so the
+    /// unsaved text must have been set as an overlay first. `explicit` is for a completion asked for with a
+    /// key rather than one that came from typing.
+    public func completions(file: String, byteOffset: Int, explicit: Bool = false) throws -> TypstCompletions? {
+        guard byteOffset >= 0 else { return nil }
+        let reply = try take(withUTF8(file) { gt_world_complete(handle, $0, $1, UInt(byteOffset), explicit ? 1 : 0) })
+        guard let found = try decode(CompletionsReply.self, from: reply).completions else { return nil }
+        return TypstCompletions(fromByteOffset: found.from, items: found.items)
+    }
 }
 
 // MARK: - Replies
@@ -112,6 +123,12 @@ struct PositionsReply: Decodable, Versioned {
     struct Position: Decodable { let page: Int; let x: Double; let y: Double }
     let version: Int
     let positions: [Position]
+}
+
+struct CompletionsReply: Decodable, Versioned {
+    struct Found: Decodable { let from: Int; let items: [TypstCompletion] }
+    let version: Int
+    let completions: Found?
 }
 
 struct SpansReply: Decodable, Versioned {

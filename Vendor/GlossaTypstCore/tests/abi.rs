@@ -270,6 +270,24 @@ fn without_packages_configured_none_are_found() {
     assert!(c.diagnostics.contains("package not found"), "{}", c.diagnostics);
 }
 
+// MARK: - Completing
+
+#[test]
+fn completions_come_from_the_unsaved_text() {
+    let project = TempDir::new();
+    let fixture = Fixture::new(&project);
+    let source = "#let mycolor = red\n#set text(fill: myc";
+    fixture.overlay("main.typ", source);
+    let reply = ok(unsafe { gt_world_complete(fixture.world, b"main.typ".as_ptr(), 8, source.len(), 0) });
+    assert!(reply.starts_with(r#"{"version":1,"completions":{"from":"#), "{reply}");
+    assert!(reply.contains(r#""label":"mycolor""#), "{reply}");
+    let nothing = ok(unsafe { gt_world_complete(fixture.world, b"main.typ".as_ptr(), 8, 10_000, 0) });
+    assert_eq!(nothing, r#"{"version":1,"completions":null}"#);
+    let null_world = unsafe { gt_world_complete(std::ptr::null(), b"main.typ".as_ptr(), 8, 0, 0) };
+    assert_eq!(null_world.status, GT_ERR_INVALID_ARG);
+    unsafe { gt_result_free(null_world) };
+}
+
 // MARK: - Jumping
 
 #[test]

@@ -193,6 +193,19 @@ GtResult gt_world_jump_from_cursor(const GtWorld *world,
                                    uintptr_t len,
                                    uintptr_t offset);
 
+// What can be typed at byte `offset` of `file`, as JSON (`autocomplete.rs`). It reads the
+// world's current text of the file (set the unsaved text with `gt_world_set_overlay` first) and
+// the last good preview. `completions` is `null` when there is nothing to offer. `explicit` is
+// non-zero for a completion asked for with a key instead of one that came from typing.
+//
+// # Safety
+// `file` must point to `len` readable bytes; `world` must be live.
+GtResult gt_world_complete(const GtWorld *world,
+                           const uint8_t *file,
+                           uintptr_t len,
+                           uintptr_t offset,
+                           uint8_t explicit);
+
 // The syntax-highlighting spans of `text` as JSON (`highlight.rs`). Needs no engine.
 //
 // # Safety
