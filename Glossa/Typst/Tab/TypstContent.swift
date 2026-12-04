@@ -60,9 +60,8 @@ final class TypstContent {
             return try await compilation.exportPDF(standard: standard)
         },
         requestFolderAccess: { [weak self] folder in
-            guard let granted = self?.requestFolderAccess?(folder) else { return nil }
-            self?.documentFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
-            return granted
+            guard let self else { return nil }
+            return self.allowFolder(folder) { self.requestFolderAccess?($0) }
         },
         notify: { [weak self] event in self?.autoExported(event) }))
 
@@ -202,8 +201,18 @@ final class TypstContent {
     /// content lives, released by `cleanup()`.
     @ObservationIgnored private(set) var fileAccess: MarkdownFileAccess?
     /// The access the reader gave to the document's folder, so that pictures and the exported PDF can be written next to it (see
-    /// `TypstImageInsertion` and `TypstAutoExporter`). Held for as long as the content lives, like `fileAccess`.
-    @ObservationIgnored var documentFolderAccess: MarkdownFileAccess?
+    /// `TypstImageInsertion` and `TypstAutoExporter`). Held for as long as the content lives, like `fileAccess`, and
+    /// remembered between launches: the host gives it the store of grants (`configureFolderAccess`).
+    @ObservationIgnored var folderAccess = TypstFolderAccessKeeper()
+
+    /// The folder the app may write in for the document: the permission already held or remembered, else the one `ask`
+    /// gets from the reader (and then holds and remembers). nil if the reader refuses.
+    func allowFolder(_ folder: URL, ask: (URL) -> URL?) -> URL? {
+        if let url = buffer.url, folderAccess.restore(for: url), let held = folderAccess.access?.folder { return held }
+        guard let granted = ask(folder) else { return nil }
+        folderAccess.adopt(granted)
+        return granted
+    }
 
     /// Set by the host after the user agreed to overwrite a file that had damaged UTF-8 bytes.
     @ObservationIgnored private var overwriteOfDamagedBytesConfirmed = false
@@ -267,7 +276,7 @@ final class TypstContent {
         autoExporter.stop()
         compilation?.stop()
         fileAccess = nil
-        documentFolderAccess = nil
+        folderAccess.release()
     }
 }
 
@@ -335,6 +344,8 @@ extension TypstContent: TabDocument {
         fileAccess = access
         compilation?.locationChanged()
         recoverySession?.checkpoint()
+        // The new folder may be one the reader allowed before: no panel for it.
+        folderAccess.restore(for: url)
         exportAfterSave()
         return true
     }

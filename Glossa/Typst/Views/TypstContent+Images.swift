@@ -40,9 +40,9 @@ extension TypstContent {
         TypstImageInsertion.Seams(
             pickImage: pick,
             requestFolderAccess: { [weak self] folder in
-                guard let granted = Self.pickFolder(startingAt: folder, purpose: "copy images into an assets folder next to this document") else { return nil }
-                self?.documentFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
-                return granted
+                self?.allowFolder(folder) {
+                    Self.pickFolder(startingAt: $0, purpose: "copy images into an assets folder next to this document")
+                }
             },
             tell: { title, message in Self.alert(title, message) }
         )

@@ -413,6 +413,7 @@ extension TabManager {
     /// What every Typst tab gets when it is made.
     private func configureTypst(_ content: TypstContent) {
         startTypstRecovery(content)
+        content.configureFolderAccess()
         content.configureExportOnSave()
     }
 

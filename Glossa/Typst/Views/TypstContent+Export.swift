@@ -10,6 +10,12 @@ import AppKit
 import TypstCore
 
 extension TypstContent {
+    /// Gives the tab the store that remembers the folders the reader allowed, and opens again the one of its document.
+    func configureFolderAccess() {
+        folderAccess = TypstFolderAccessKeeper(grants: .defaults(AppDefaults.store))
+        if let url = buffer.url { folderAccess.restore(for: url) }
+    }
+
     /// Hooks export on save to Settings and to the real panel that asks for the folder.
     func configureExportOnSave() {
         exportOnSavePolicy = { (SettingsManager.shared.typstExportsOnSave, SettingsManager.shared.typstPDFStandard) }
