@@ -138,7 +138,10 @@ final class TypstSourceTextView: NSTextView {
 
     override func insertNewline(_ sender: Any?) {
         guard canHelp else { super.insertNewline(sender); return }
-        apply(TypstAutoEdit.newline(in: string as NSString, selection: selectedRange()))
+        let text = string as NSString
+        let selection = selectedRange()
+        apply(TypstListContinuation.newline(in: text, selection: selection)
+              ?? TypstAutoEdit.newline(in: text, selection: selection))
     }
 
     override func deleteBackward(_ sender: Any?) {
