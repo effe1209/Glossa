@@ -202,6 +202,13 @@ extension TypstContent: TabDocument {
     var isDirty: Bool { buffer.isDirty }
 
     /// The file name without its extension, as Markdown shows it in prompts.
+    /// What the source editor asks while typing; nil until compiling can be done for this tab.
+    var completionProvider: TypstCompletionProvider {
+        { [weak self] text, caret, explicit in
+            await self?.compilation?.completions(text: text, caret: caret, explicit: explicit)
+        }
+    }
+
     var documentTitle: String { buffer.url?.deletingPathExtension().lastPathComponent ?? "Untitled" }
 
     var needsSaveAs: Bool { buffer.needsSaveAs }

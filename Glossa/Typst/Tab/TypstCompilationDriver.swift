@@ -108,6 +108,24 @@ final class TypstCompilationDriver {
         commands?.yield(.text(text))
     }
 
+    /// The options at `caret` (UTF-16 units) of `text`, which is also what the compiler now holds of the file.
+    /// Nil when there is nothing to offer, the compiler is not running, or the caret is not a position of the text.
+    func completions(text: String, caret: Int, explicit: Bool) async -> TypstCompletionResult? {
+        guard hasStarted, failure == nil, let service else { return nil }
+        let offsets = TextOffsets(text)
+        guard let byte = offsets.byteOffset(forUTF16: caret) else { return nil }
+        let found: TypstCompletions?
+        do {
+            found = try await service.completions(path: location.main, text: text, byteOffset: byte, explicit: explicit)
+        } catch {
+            return nil
+        }
+        guard let found, let from = offsets.utf16Offset(forByte: found.fromByteOffset) else { return nil }
+        return TypstCompletionResult(from: from, items: found.items.map {
+            TypstCompletionItem(kind: $0.kind, label: $0.label, apply: $0.apply, detail: $0.detail, symbol: $0.symbol)
+        })
+    }
+
     /// The file was written: compile at once.
     func documentSaved() {
         guard hasStarted else { return }

@@ -33,6 +33,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     let underlines = TypstDiagnosticUnderlines()
     /// Find's backend for this tab, when the tab has one. Set before the view is made.
     var find: TypstFindDriver?
+    /// What offers completions while typing, when the tab has one. Set before the view is made.
+    var completionProvider: TypstCompletionProvider?
     private var lastFocusToken = 0
 
     init(buffer: TypstBuffer) {
@@ -49,6 +51,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
                     self?.highlighter.highlightAll()
                     self?.underlines.clear()
                     self?.find?.sourceChanged()
+                    (self?.textView as? TypstSourceTextView)?.completion?.dismiss()
                 }
             })
         }
@@ -95,7 +98,10 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         self.textView = textView
         highlighter.attach(textView)
         highlighter.highlightAll()
-        if let source = textView as? TypstSourceTextView { underlines.attach(source) }
+        if let source = textView as? TypstSourceTextView {
+            underlines.attach(source)
+            if let completionProvider { source.completion = TypstCompletionCoordinator(textView: source, provider: completionProvider) }
+        }
         find?.attach(self)
         return scrollView
     }
@@ -120,6 +126,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             textView.string = text
             textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
             highlighter.highlightAll()
+            (textView as? TypstSourceTextView)?.completion?.dismiss()
         }
         // A reload leaves the stored ranges meaningless; the next result brings new ones.
         if reloaded {
@@ -147,6 +154,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
         syncBufferFromView()
         find?.sourceChanged()
+        (textView as? TypstSourceTextView)?.completion?.textChanged()
     }
 
     func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
@@ -159,6 +167,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     func textViewDidChangeSelection(_ notification: Notification) {
         guard let textView else { return }
         buffer.cursorOffset = textView.selectedRange().location
+        (textView as? TypstSourceTextView)?.completion?.selectionChanged()
     }
 
     private func syncBufferFromView() {
@@ -245,11 +254,14 @@ struct TypstSourceEditor: NSViewRepresentable {
     /// Find's backend and a counter that asks the editor to take the keyboard (as Find closes).
     var find: TypstFindDriver?
     var focusToken = 0
+    /// Offers completions while typing; nil leaves the editor without them.
+    var completions: TypstCompletionProvider?
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
     func makeNSView(context: Context) -> NSScrollView {
         context.coordinator.find = find
+        context.coordinator.completionProvider = completions
         return context.coordinator.makeScrollView()
     }
 

@@ -1,0 +1,1 @@
+../../../../Glossa/Typst/Views/TypstCompletionModel.swift

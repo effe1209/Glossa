@@ -34,6 +34,13 @@ nonisolated protocol TypstCompiling: Sendable {
     func removeOverlay(path: String) throws
     func invalidate(path: String) throws
     func compile(generation: UInt64) throws -> TypstCompileOutput
+    /// What can be typed at a byte offset of a file, from the text the compiler holds. Optional: a compiler
+    /// that cannot offer completions says nothing.
+    func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions?
+}
+
+nonisolated extension TypstCompiling {
+    func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? { nil }
 }
 
 nonisolated extension TypstWorld: TypstCompiling {}
@@ -139,6 +146,18 @@ actor TypstCompileService {
         guard !closed else { return }
         try compiler.setOverlay(path: path, text: text)
         request(.edit)
+    }
+
+    /// The options at `byteOffset` of `path`, with `text` as the file's unsaved text. Asking does not start a
+    /// compilation (the keystroke that led here already asked for one). Runs where compiling does, with its
+    /// deep stack, since resolving what a name stands for can recurse like an evaluation does.
+    func completions(path: String, text: String, byteOffset: Int, explicit: Bool) async throws -> TypstCompletions? {
+        guard !closed else { return nil }
+        try compiler.setOverlay(path: path, text: text)
+        let compiler = compiler
+        return try await runOnLargeStackThread {
+            Result { try compiler.completions(file: path, byteOffset: byteOffset, explicit: explicit) }
+        }.get()
     }
 
     /// Replaces a file's contents in memory, without asking for a compilation.

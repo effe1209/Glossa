@@ -19,6 +19,10 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     private var overlays: [String: String] = [:]
     private var overlaysAtCompile: [[String: String]] = []
     var delay: TimeInterval = 0
+    private var completionCalls: [(file: String, offset: Int, explicit: Bool, overlay: String?)] = []
+    private var completionAnswer: TypstCompletions?
+    var completionRequests: [(file: String, offset: Int, explicit: Bool, overlay: String?)] { lock.withLock { completionCalls } }
+    func answerCompletions(with value: TypstCompletions?) { lock.withLock { completionAnswer = value } }
 
     var compileCount: Int { lock.withLock { started.count } }
     var returnedCount: Int { lock.withLock { returned } }
@@ -42,6 +46,12 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     }
     func removeOverlay(path: String) throws { lock.withLock { overlays[path] = nil } }
     func invalidate(path: String) throws {}
+    func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? {
+        lock.withLock {
+            completionCalls.append((file, byteOffset, explicit, overlays[file]))
+            return completionAnswer
+        }
+    }
 
     func compile(generation: UInt64) throws -> TypstCompileOutput {
         let (hold, wait) = lock.withLock { () -> (Bool, TimeInterval) in
@@ -126,6 +136,36 @@ private let fast = TypstCompileServiceConfig(debounce: .milliseconds(30), slowTh
 
 @Suite("TypstCompileService")
 struct TypstCompileServiceTests {
+    // MARK: Completions
+
+    @Test func completionsSeeTheUnsavedTextAndStartNoCompilation() async throws {
+        let fake = FakeCompiler()
+        let answer = TypstCompletions(fromByteOffset: 1, items: [])
+        fake.answerCompletions(with: answer)
+        let service = TypstCompileService(compiler: fake, config: fast)
+        let found = try await service.completions(path: "main.typ", text: "#hea", byteOffset: 4, explicit: true)
+        #expect(found == answer)
+        let call = try #require(fake.completionRequests.first)
+        #expect((call.file, call.offset, call.explicit) == ("main.typ", 4, true))
+        #expect(call.overlay == "#hea", "the compiler holds the text being completed")
+        await quiet(300)
+        #expect(fake.compileCount == 0, "asking is not a reason to compile")
+        await service.shutdownAndWait()
+    }
+
+    @Test func aCompilerWithoutCompletionsAnswersNothingAndAClosedServiceToo() async throws {
+        let world = CountingNothing()
+        let service = TypstCompileService(compiler: world, config: fast)
+        #expect(try await service.completions(path: "main.typ", text: "#", byteOffset: 1, explicit: false) == nil)
+        await service.shutdownAndWait()
+        let fake = FakeCompiler()
+        fake.answerCompletions(with: TypstCompletions(fromByteOffset: 0, items: []))
+        let closed = TypstCompileService(compiler: fake, config: fast)
+        await closed.shutdownAndWait()
+        #expect(try await closed.completions(path: "main.typ", text: "#", byteOffset: 1, explicit: false) == nil)
+        #expect(fake.completionRequests.isEmpty)
+    }
+
     // MARK: Coalescing
 
     @Test func aBurstOfHundredEditsCompilesAtMostTwice() async throws {
@@ -462,6 +502,17 @@ struct TypstCompileServiceTests {
 }
 
 // MARK: - Integration with a real world
+
+/// A compiler that does the minimum and offers no completions (the protocol's default).
+private final class CountingNothing: TypstCompiling, @unchecked Sendable {
+    func setMain(_ path: String) throws {}
+    func setOverlay(path: String, text: String) throws {}
+    func removeOverlay(path: String) throws {}
+    func invalidate(path: String) throws {}
+    func compile(generation: UInt64) throws -> TypstCompileOutput {
+        TypstCompileOutput(generation: generation, pdf: nil, pageCount: 0, diagnostics: [], duration: .zero)
+    }
+}
 
 /// Counts the compilations a real `TypstWorld` is asked for.
 private final class CountingWorld: TypstCompiling, @unchecked Sendable {

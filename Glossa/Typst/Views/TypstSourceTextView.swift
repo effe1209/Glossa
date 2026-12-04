@@ -123,6 +123,50 @@ final class TypstSourceTextView: NSTextView {
     /// How many lines of context stay between the caret and the edge it scrolled towards.
     static let contextLines: CGFloat = 3
 
+    // MARK: Completion (see TypstCompletionCoordinator)
+
+    /// Set by the editor when the tab can offer completions.
+    var completion: TypstCompletionCoordinator?
+
+    /// Writes an accepted completion as one undo step.
+    func applyCompletion(_ edit: TypstAutoEdit.Edit) { apply(edit) }
+
+    override func moveUp(_ sender: Any?) {
+        if completion?.move(by: -1) == true { return }
+        super.moveUp(sender)
+    }
+
+    override func moveDown(_ sender: Any?) {
+        if completion?.move(by: 1) == true { return }
+        super.moveDown(sender)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        if completion?.accept() == true { return }
+        super.insertTab(sender)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if completion?.isActive == true { completion?.dismiss(); return }
+        super.cancelOperation(sender)
+    }
+
+    /// ⌥Esc and F5: complete now, even where typing alone would not offer it.
+    override func complete(_ sender: Any?) {
+        guard let completion else { super.complete(sender); return }
+        completion.requestExplicitly()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        completion?.dismiss()
+        super.mouseDown(with: event)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        completion?.dismiss()
+        return super.resignFirstResponder()
+    }
+
     // MARK: Editing help (see TypstAutoEdit)
 
     /// Applies an edit as one undo step, through the usual change notifications.
@@ -137,6 +181,7 @@ final class TypstSourceTextView: NSTextView {
     private var canHelp: Bool { isEditable && !hasMarkedText() }
 
     override func insertNewline(_ sender: Any?) {
+        if completion?.accept() == true { return }
         guard canHelp else { super.insertNewline(sender); return }
         let text = string as NSString
         let selection = selectedRange()
