@@ -52,6 +52,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
                     self?.underlines.clear()
                     self?.find?.sourceChanged()
                     (self?.textView as? TypstSourceTextView)?.completion?.dismiss()
+                    (self?.textView as? TypstSourceTextView)?.endSnippet()
                 }
             })
         }
@@ -127,6 +128,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
             highlighter.highlightAll()
             (textView as? TypstSourceTextView)?.completion?.dismiss()
+            (textView as? TypstSourceTextView)?.endSnippet()
         }
         // A reload leaves the stored ranges meaningless; the next result brings new ones.
         if reloaded {
@@ -168,6 +170,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         guard let textView else { return }
         buffer.cursorOffset = textView.selectedRange().location
         (textView as? TypstSourceTextView)?.completion?.selectionChanged()
+        (textView as? TypstSourceTextView)?.snippetSelectionChanged()
     }
 
     private func syncBufferFromView() {

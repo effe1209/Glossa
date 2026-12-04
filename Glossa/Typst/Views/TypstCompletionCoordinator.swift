@@ -150,10 +150,10 @@ final class TypstCompletionCoordinator {
         guard let popup, let textView else { return false }
         let model = popup.model
         let caret = textView.selectedRange().location
-        let edit = TypstCompletionModel.edit(accepting: model.selectedItem, from: model.from, caret: caret)
+        let insertion = TypstCompletionModel.insertion(accepting: model.selectedItem, from: model.from, caret: caret)
         dismiss()
         isApplying = true
-        textView.applyCompletion(edit)
+        textView.insertSnippet(text: insertion.text, placeholders: insertion.placeholders, replacing: insertion.range)
         isApplying = false
         return true
     }

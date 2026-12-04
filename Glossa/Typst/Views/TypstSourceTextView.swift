@@ -34,6 +34,9 @@ final class TypstSourceTextView: NSTextView {
     /// `range` was replaced by `replacementLength` units: the spans follow their text. What is left of a span
     /// the edit cut into stays; what was inserted is not part of any.
     func noteEdit(range: NSRange, replacementLength: Int) {
+        if var session = snippetSession {
+            if session.noteEdit(range: range, replacementLength: replacementLength) { snippetSession = session } else { snippetSession = nil }
+        }
         if !underlineSpans.isEmpty {
             underlineSpans = Self.remap(underlineSpans, edited: range, replacementLength: replacementLength,
                                         range: { $0.range }) { span, new in TypstUnderlineSpan(range: new, isError: span.isError) }
@@ -70,6 +73,32 @@ final class TypstSourceTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawMatches(in: rect)
+        drawPlaceholders(in: rect)
+    }
+
+    /// The placeholders still to fill in, softly marked behind the text; the one selected is already marked by the selection.
+    private func drawPlaceholders(in dirtyRect: NSRect) {
+        guard let session = snippetSession, let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        let origin = textContainerOrigin
+        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
+        for (i, range) in session.placeholders.enumerated() where i != session.index {
+            guard let start = content.location(content.documentRange.location, offsetBy: range.location) else { continue }
+            if range.length == 0 {
+                // An empty place for the caret: a thin bar the height of the line.
+                layout.enumerateTextSegments(in: NSTextRange(location: start), type: .standard, options: []) { _, frame, _, _ in
+                    let bar = NSRect(x: frame.minX + origin.x - 1, y: frame.minY + origin.y + 1, width: 3, height: max(0, frame.height - 2))
+                    if bar.intersects(dirtyRect) { NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill() }
+                    return false
+                }
+                continue
+            }
+            guard let end = content.location(start, offsetBy: range.length), let textRange = NSTextRange(location: start, end: end) else { continue }
+            layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                let rect = frame.offsetBy(dx: origin.x, dy: origin.y)
+                if rect.intersects(dirtyRect) { NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1), xRadius: 3, yRadius: 3).fill() }
+                return true
+            }
+        }
     }
 
     private func drawMatches(in dirtyRect: NSRect) {
@@ -123,13 +152,73 @@ final class TypstSourceTextView: NSTextView {
     /// How many lines of context stay between the caret and the edge it scrolled towards.
     static let contextLines: CGFloat = 3
 
+    // MARK: Snippets (see TypstSnippetSession)
+
+    /// The placeholders of the snippet just inserted, while Tab walks through them.
+    private(set) var snippetSession: TypstSnippetSession? {
+        didSet { if snippetSession != oldValue { needsDisplay = true } }
+    }
+    /// True while a Tab moves the selection by itself: that is not the reader leaving the snippet.
+    private var isWalkingSnippet = false
+
+    /// Replaces `range` with a snippet's text, as one undo step, and selects its first placeholder; Tab then walks
+    /// through the others. Without placeholders the caret goes to the end of the text.
+    func insertSnippet(text: String, placeholders: [NSRange], replacing range: NSRange) {
+        snippetSession = nil
+        let first = placeholders.first.map { NSRange(location: range.location + $0.location, length: $0.length) }
+            ?? NSRange(location: range.location + (text as NSString).length, length: 0)
+        apply(TypstAutoEdit.Edit(range: range, text: text, selection: first))
+        let absolute = placeholders.map { NSRange(location: range.location + $0.location, length: $0.length) }
+        snippetSession = TypstSnippetSession(span: NSRange(location: range.location, length: (text as NSString).length),
+                                             placeholders: absolute)
+    }
+
+    /// Ends the walk through the placeholders; the text stays as it is.
+    func endSnippet() { snippetSession = nil }
+
+    /// The selection changed: leaving the snippet ends the walk, and clicking into another placeholder moves it there.
+    func snippetSelectionChanged() {
+        guard var session = snippetSession, !isWalkingSnippet else { return }
+        let selection = selectedRange()
+        guard session.allows(selection: selection) else { snippetSession = nil; return }
+        session.follow(selection: selection)
+        snippetSession = session
+    }
+
+    private func walkSnippet(_ move: TypstSnippetSession.Move) {
+        isWalkingSnippet = true
+        defer { isWalkingSnippet = false }
+        switch move {
+        case .select(let range):
+            setSelectedRange(range)
+            scrollRangeToVisible(range)
+        case .finish(let caret):
+            snippetSession = nil
+            setSelectedRange(caret)
+            scrollRangeToVisible(caret)
+        }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard var session = snippetSession else { super.insertBacktab(sender); return }
+        let range = session.previous()
+        snippetSession = session
+        walkSnippet(.select(range))
+    }
+
+    /// Typing over a placeholder that is selected replaces it: the editing help (a bracket wrapping the
+    /// selection) is for text the reader selected, not for one the snippet did.
+    private var selectionIsPlaceholder: Bool {
+        guard let session = snippetSession else { return false }
+        let selection = selectedRange()
+        return selection.length > 0 && selection == session.current
+    }
+
     // MARK: Completion (see TypstCompletionCoordinator)
 
     /// Set by the editor when the tab can offer completions.
     var completion: TypstCompletionCoordinator?
 
-    /// Writes an accepted completion as one undo step.
-    func applyCompletion(_ edit: TypstAutoEdit.Edit) { apply(edit) }
 
     override func moveUp(_ sender: Any?) {
         if completion?.move(by: -1) == true { return }
@@ -143,11 +232,15 @@ final class TypstSourceTextView: NSTextView {
 
     override func insertTab(_ sender: Any?) {
         if completion?.accept() == true { return }
-        super.insertTab(sender)
+        guard var session = snippetSession else { super.insertTab(sender); return }
+        let move = session.next()
+        snippetSession = session
+        walkSnippet(move)
     }
 
     override func cancelOperation(_ sender: Any?) {
         if completion?.isActive == true { completion?.dismiss(); return }
+        if snippetSession != nil { snippetSession = nil; return }
         super.cancelOperation(sender)
     }
 
@@ -201,7 +294,7 @@ final class TypstSourceTextView: NSTextView {
         // Only a character typed at the caret (AppKit passes no range for it); a paste, an input method and
         // a programmatic insertion with a range are left alone.
         let typed = (insertString as? String) ?? (insertString as? NSAttributedString)?.string
-        if canHelp, replacementRange.location == NSNotFound, let typed, typed.count == 1, let character = typed.first,
+        if canHelp, !selectionIsPlaceholder, replacementRange.location == NSNotFound, let typed, typed.count == 1, let character = typed.first,
            let edit = TypstAutoEdit.typing(character, in: string as NSString, selection: selectedRange()) {
             apply(edit)
             return

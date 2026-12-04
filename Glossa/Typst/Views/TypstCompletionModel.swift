@@ -69,13 +69,20 @@ struct TypstCompletionModel: Equatable {
 
     // MARK: Accepting
 
-    /// The edit that accepts `item` at `caret`: the typed text from `from` is replaced, as one undo step. In a
-    /// snippet, `${name}` is written as `name` and selected so typing replaces it; `${}` leaves the caret there.
-    static func edit(accepting item: TypstCompletionItem, from: Int, caret: Int) -> TypstAutoEdit.Edit {
-        let (text, selection) = expand(item.insertion)
+    /// What accepting `item` at `caret` writes: the typed text from `from` is replaced. In a snippet, `${name}` is
+    /// written as `name` and each placeholder's range is given relative to the start of the text.
+    static func insertion(accepting item: TypstCompletionItem, from: Int, caret: Int) -> (range: NSRange, text: String, placeholders: [NSRange]) {
+        let expanded = expandAll(item.insertion)
         let start = max(0, min(from, caret))
-        return TypstAutoEdit.Edit(range: NSRange(location: start, length: caret - start), text: text,
-                                  selection: NSRange(location: start + selection.location, length: selection.length))
+        return (NSRange(location: start, length: caret - start), expanded.text, expanded.placeholders)
+    }
+
+    /// The same as one edit with the first placeholder selected (the end when there is none).
+    static func edit(accepting item: TypstCompletionItem, from: Int, caret: Int) -> TypstAutoEdit.Edit {
+        let found = insertion(accepting: item, from: from, caret: caret)
+        let first = found.placeholders.first ?? NSRange(location: (found.text as NSString).length, length: 0)
+        return TypstAutoEdit.Edit(range: found.range, text: found.text,
+                                  selection: NSRange(location: found.range.location + first.location, length: first.length))
     }
 
     /// Writes a snippet out: the text, and the range of its first placeholder (the end when it has none).
