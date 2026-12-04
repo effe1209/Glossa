@@ -100,8 +100,12 @@ final class TypstBuffer {
 
     /// Whether the text differs from what the file holds.
     var isDirty: Bool {
-        text.utf8.count != savedText.utf8.count || text != savedText
+        keptAfterMissingFile || text.utf8.count != savedText.utf8.count || text != savedText
     }
+
+    /// The file was deleted or moved and its text was kept open: it counts as unsaved until a save writes
+    /// the file back.
+    private(set) var keptAfterMissingFile = false
 
     /// An untitled buffer has nowhere to save yet.
     var needsSaveAs: Bool { url == nil }
@@ -147,6 +151,7 @@ final class TypstBuffer {
         savedText = result.writtenText
         fidelity = result.fidelity
         referenceModificationDate = result.modificationDate
+        keptAfterMissingFile = false
         scratchDirectory = result.scratchDirectory
         if result.downgradedToUTF8 || result.fidelity.savedAsDowngradedUTF8 { encodingWasDowngraded = true }
         return true
@@ -160,4 +165,85 @@ final class TypstBuffer {
         didSave(result)
         return result
     }
+
+    // MARK: Changes made outside Glossa
+
+    /// What the disk check needs of the buffer, as plain values to hand to a background read.
+    struct DiskProbe: Sendable, Equatable {
+        let url: URL
+        let referenceDate: Date?
+    }
+
+    /// What the disk holds now.
+    enum DiskObservation: Sendable {
+        /// The modification date is the one the buffer knows.
+        case unchanged
+        /// A different date, with the file's text and the date (read once, off the main actor).
+        case modified(Loaded)
+        case missing
+        /// The file cannot be read now (a lost volume, a permission, binary content): nothing is decided.
+        case unreadable
+    }
+
+    /// What to do about it.
+    enum DiskDisposition {
+        case none
+        /// The date moved but the text is what the buffer last saw: only the reference is updated.
+        case acknowledge(Date?)
+        /// The buffer is clean: take the new text.
+        case reload(Loaded)
+        /// The buffer has unsaved changes and the file changed under them: ask.
+        case conflict(Loaded)
+        /// The file is gone.
+        case missing
+    }
+
+    /// The file to look at, or nil for an untitled buffer or one that never saw its file's date.
+    func diskProbe() -> DiskProbe? {
+        guard let url, referenceModificationDate != nil else { return nil }
+        return DiskProbe(url: url, referenceDate: referenceModificationDate)
+    }
+
+    /// Reads the disk for `probe`. Pure: safe off the main actor. The file is read only when its date moved.
+    nonisolated static func observe(_ probe: DiskProbe) -> DiskObservation {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: probe.url.path) else {
+            return FileManager.default.fileExists(atPath: probe.url.path) ? .unreadable : .missing
+        }
+        let date = attributes[.modificationDate] as? Date
+        if date == probe.referenceDate { return .unchanged }
+        guard let loaded = try? read(from: probe.url) else { return .unreadable }
+        return .modified(loaded)
+    }
+
+    /// Decides what an observation means for the buffer as it is now. An observation made for an older
+    /// reference (a save landed meanwhile) means nothing.
+    func disposition(of observation: DiskObservation, for probe: DiskProbe) -> DiskDisposition {
+        guard probe.url == url, probe.referenceDate == referenceModificationDate else { return .none }
+        switch observation {
+        case .unchanged, .unreadable: return .none
+        case .missing: return keptAfterMissingFile ? .none : .missing
+        case .modified(let loaded):
+            if loaded.text == savedText { return .acknowledge(loaded.modificationDate) }
+            return isDirty ? .conflict(loaded) : .reload(loaded)
+        }
+    }
+
+    /// The disk's version replaces the buffer: text, fidelity and reference. The undo history goes with
+    /// the text it was made for.
+    func reload(from loaded: Loaded) {
+        text = loaded.text
+        savedText = loaded.text
+        fidelity = loaded.fidelity
+        referenceModificationDate = loaded.modificationDate
+        keptAfterMissingFile = false
+        undo.manager.removeAllActions()
+        onTextChange?(loaded.text)
+    }
+
+    /// The reader keeps their version over a change on disk, or the disk's date was a touch: the buffer
+    /// remembers the date so the same change is not asked about again. Its own text is untouched.
+    func acknowledgeDisk(date: Date?) { referenceModificationDate = date }
+
+    /// The file is gone and its text stays open: unsaved, so closing still asks and a save writes it back.
+    func keepAfterMissingFile() { keptAfterMissingFile = true }
 }

@@ -995,6 +995,10 @@ final class TabManager {
     /// Reads the disk off the main thread (a slow share or an iCloud download
     /// must never freeze a tab switch), then decides on main.
     private func performMarkdownExternalChangeCheck() {
+        if let session = activeSession, let typst = session.content.typst {
+            performTypstExternalChangeCheck(session: session, content: typst)
+            return
+        }
         guard !isPresentingExternalChangePrompt,
               let session = activeSession, let content = session.content.markdown,
               WindowRegistry.shared.window(for: self)?.isVisible == true,
@@ -1008,6 +1012,62 @@ final class TabManager {
                 MarkdownDocumentManager.observe(probe)
             }.value
             self?.finishMarkdownExternalChangeCheck(observation, probe: probe, session: session, generation: generation)
+        }
+    }
+
+    /// The Typst source file, checked on the same focus events as a Markdown note: a changed file is
+    /// reloaded silently while the buffer is clean and asked about when it holds unsaved edits.
+    private func performTypstExternalChangeCheck(session: TabSession, content: TypstContent) {
+        guard !isPresentingExternalChangePrompt,
+              WindowRegistry.shared.window(for: self)?.isVisible == true,
+              let probe = content.buffer.diskProbe() else { return }
+        externalChangeCheckGeneration &+= 1
+        let generation = externalChangeCheckGeneration
+        Task { [weak self] in
+            let observation = await Task.detached(priority: .userInitiated) {
+                TypstBuffer.observe(probe)
+            }.value
+            self?.finishTypstExternalChangeCheck(observation, probe: probe, session: session,
+                                                 content: content, generation: generation)
+        }
+    }
+
+    private func finishTypstExternalChangeCheck(
+        _ observation: TypstBuffer.DiskObservation, probe: TypstBuffer.DiskProbe,
+        session: TabSession, content: TypstContent, generation: UInt64
+    ) {
+        guard generation == externalChangeCheckGeneration, !isPresentingExternalChangePrompt,
+              activeSession === session, session.content.typst === content else { return }
+        guard !TabDragController.shared.isActive, NSApp.modalWindow == nil else {
+            scheduleMarkdownExternalChangeCheck(after: 0.1)
+            return
+        }
+        let buffer = content.buffer
+        let title = content.documentTitle
+        switch buffer.disposition(of: observation, for: probe) {
+        case .none: break
+        case .acknowledge(let date): buffer.acknowledgeDisk(date: date)
+        case .reload(let loaded):
+            buffer.reload(from: loaded)
+            content.recoverySession?.checkpoint()
+            postTransientToast("“\(title)” changed on disk and was reloaded.")
+        case .conflict(let loaded):
+            isPresentingExternalChangePrompt = true
+            defer { isPresentingExternalChangePrompt = false }
+            switch externalChangePrompt(title, true) {
+            case .reload:
+                buffer.reload(from: loaded)
+                content.recoverySession?.checkpoint()
+            case .keepMine: buffer.acknowledgeDisk(date: loaded.modificationDate)
+            case .cancel: break
+            }
+        case .missing:
+            isPresentingExternalChangePrompt = true
+            defer { isPresentingExternalChangePrompt = false }
+            switch missingFilePrompt(title, buffer.isDirty) {
+            case .keepOpen: buffer.keepAfterMissingFile()
+            case .close: closeTab(session.id)
+            }
         }
     }
 
