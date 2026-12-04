@@ -145,6 +145,14 @@ struct TopChromeView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
             send(.menuClosed)
         }
+        // A popover from a toolbar button holds the open toolbar like a menu does: the pointer on its way to the
+        // popover leaves the toolbar, and a toolbar that folded would take its anchor, and the popover, with it.
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.willShowNotification)) { _ in
+            send(.menuOpened)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
+            send(.menuClosed)
+        }
     }
 
     /// The toolbar's slot keeps its width while the chrome is hidden, so the

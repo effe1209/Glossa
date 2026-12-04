@@ -14,6 +14,8 @@ struct TypstToolbar: View {
     let layout: TypstTabLayout
     let onSelectLayout: (TypstTabLayout) -> Void
 
+    @State private var showingInsert = false
+
     private var status: TypstCompileStatus { content.status }
 
     var body: some View {
@@ -21,6 +23,11 @@ struct TypstToolbar: View {
             statusLabel
             GlassToolbarButton(icon: "play.fill", help: "Compile now", action: { content.compileNow() },
                                disabled: !content.canCompile || content.isCompiling, label: "Compile")
+            GlassToolbarButton(icon: "plus.square", help: "Insert a table, image, heading and more", action: { showingInsert.toggle() },
+                               disabled: !content.canInsertSnippet, label: "Insert")
+                .popover(isPresented: $showingInsert, arrowEdge: .bottom) {
+                    TypstInsertBar(content: content) { showingInsert = false }
+                }
             Divider().frame(height: 16)
             ForEach(TypstTabLayout.allCases, id: \.self) { option in
                 GlassToolbarButton(icon: option.symbol, help: option.title, action: { onSelectLayout(option) },
