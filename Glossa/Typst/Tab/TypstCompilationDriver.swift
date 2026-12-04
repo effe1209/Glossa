@@ -126,6 +126,24 @@ final class TypstCompilationDriver {
         })
     }
 
+    /// Where in the source a click on `page` (from 1) of the preview, at (`x`, `y`) points from the page's top-left, came
+    /// from: the range the source should select (UTF-16 units of the buffer's text now), or nil when it points at
+    /// nothing, at another file, or at a link. The compiler answers for the last good preview, resolved against the
+    /// text as it is now: exact for text the edits did not touch.
+    func sourceRange(page: Int, x: Double, y: Double) async -> Range<Int>? {
+        guard hasStarted, failure == nil, let service else { return nil }
+        let jump: TypstJump?
+        do {
+            jump = try await service.jump(page: page, x: x, y: y)
+        } catch {
+            return nil
+        }
+        guard case .source(let file, let package, let byteOffset)? = jump, package == nil, file == location.main else { return nil }
+        let text = buffer.text
+        guard let offset = TextOffsets(text).utf16Offset(forByte: byteOffset) else { return nil }
+        return TypstSourceJump.range(in: text, offset: offset)
+    }
+
     /// The file was written: compile at once.
     func documentSaved() {
         guard hasStarted else { return }

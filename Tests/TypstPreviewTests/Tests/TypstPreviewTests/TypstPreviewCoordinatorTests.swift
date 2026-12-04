@@ -568,4 +568,63 @@ final class TypstPreviewCoordinatorTests: XCTestCase {
         await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
         XCTAssertTrue(menuTitles(surface).contains("Bookmark Page"))
     }
+
+    // MARK: Click to source (T5.1)
+
+    func testAClickOnAPageIsReportedFromTheTopLeftOfThatPage() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)
+        var reported: [(Int, Double, Double)] = []
+        coordinator.onSourceClick = { reported.append(($0, $1, $2)) }
+        let page = try XCTUnwrap(surface.view.document?.page(at: 1))
+        coordinator.sourceClick(on: page, at: CGPoint(x: 50, y: 100))
+        XCTAssertEqual(reported.count, 1)
+        XCTAssertEqual(reported.first?.0, 2, "the second page, counted from 1")
+        XCTAssertEqual(reported.first?.1, 50)
+        XCTAssertEqual(reported.first?.2, 500, "page is 600 high: 100 up from the bottom is 500 down from the top")
+    }
+
+    func testAPageOutsideTheDocumentReportsNothing() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 1), generation: 1)
+        var count = 0
+        coordinator.onSourceClick = { _, _, _ in count += 1 }
+        let stray = PDFPage()
+        coordinator.sourceClick(on: stray, at: .zero)
+        XCTAssertEqual(count, 0)
+    }
+
+    private func mouseDown(_ surface: Surface, at viewPoint: CGPoint, clickCount: Int, command: Bool = false) -> NSEvent {
+        let windowPoint = surface.view.convert(viewPoint, to: nil)
+        return NSEvent.mouseEvent(with: .leftMouseDown, location: windowPoint, modifierFlags: command ? .command : [],
+                                  timestamp: 0, windowNumber: surface.window.windowNumber, context: nil,
+                                  eventNumber: 0, clickCount: clickCount, pressure: 1)!
+    }
+
+    /// Only the clicks that are ours are sent through the view: any other goes to PDFKit, whose `mouseDown` runs its own
+    /// tracking loop and waits for the button to come up, which a test cannot give it. That an ordinary click is not
+    /// ours is `TypstSourceJump.isJumpGesture`'s rule, tested apart.
+    func testDoubleClickAndCommandClickOnAPageAskForTheSource() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 1), generation: 1)
+        surface.view.layoutSubtreeIfNeeded()
+        let page = try XCTUnwrap(surface.view.document?.page(at: 0))
+        let inside = surface.view.convert(CGPoint(x: 200, y: 300), from: page)
+        var jumps: [(PDFPage, CGPoint)] = []
+        surface.view.onSourceJump = { jumps.append(($0, $1)) }
+
+        surface.view.mouseDown(with: mouseDown(surface, at: inside, clickCount: 2))
+        XCTAssertEqual(jumps.count, 1)
+        XCTAssertTrue(jumps.first?.0 === page)
+        XCTAssertEqual(jumps.first?.1.x ?? 0, 200, accuracy: 2)
+        XCTAssertEqual(jumps.first?.1.y ?? 0, 300, accuracy: 2, "the point on the page, in PDF space")
+        surface.view.mouseDown(with: mouseDown(surface, at: inside, clickCount: 1, command: true))
+        XCTAssertEqual(jumps.count, 2)
+    }
 }

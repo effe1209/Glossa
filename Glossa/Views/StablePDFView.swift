@@ -223,6 +223,9 @@ final class StablePDFView: PDFView {
     var onCopyDocumentAsMarkdown: (() -> Void)?
     var onToggleBookmark: (() -> Void)?
     var onRequestFocus: (() -> Void)?
+    /// A double click or ⌘-click, with the page and the point on it (PDF space): the Typst preview asks the source where
+    /// the text came from. Nil in every other viewer, whose clicks are unchanged.
+    var onSourceJump: ((PDFPage, CGPoint) -> Void)?
 
     /// Whether the context menu offers the document actions (bookmark, copy as Markdown). A
     /// view of generated output turns them off.
@@ -708,6 +711,14 @@ final class StablePDFView: PDFView {
 
     override func mouseDown(with event: NSEvent) {
         onRequestFocus?()
+
+        if let onSourceJump, TypstSourceJump.isJumpGesture(clickCount: event.clickCount, commandDown: event.modifierFlags.contains(.command)) {
+            let viewPoint = convert(event.locationInWindow, from: nil)
+            if let page = page(for: viewPoint, nearest: false) {
+                onSourceJump(page, convert(viewPoint, to: page))
+                return
+            }
+        }
 
         // Pan mode: initiate panning
         if interactionMode == .pan {

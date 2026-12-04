@@ -55,6 +55,13 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        // A double click or ⌘-click on the preview: select where the text came from, and type there.
+        .onChange(of: content.sourceJump) { _, jump in
+            guard let range = jump.range else { return }
+            if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
+            selection = TypstSelectionRequest(range: range, token: selection.token + 1)
+            sourceFocusToken += 1
+        }
         .sheet(isPresented: showingGoToLineBinding) { goToLineDialog }
         .onChange(of: showingSearch) { wasShowing, isShowing in
             if wasShowing, !isShowing, isActive { sourceFocusToken += 1 }

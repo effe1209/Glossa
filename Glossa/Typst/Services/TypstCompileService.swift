@@ -37,10 +37,14 @@ nonisolated protocol TypstCompiling: Sendable {
     /// What can be typed at a byte offset of a file, from the text the compiler holds. Optional: a compiler
     /// that cannot offer completions says nothing.
     func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions?
+    /// Where a click on `page` of the last good preview (points from the page's top-left) came from. Optional: a
+    /// compiler that cannot say, says nothing.
+    func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump?
 }
 
 nonisolated extension TypstCompiling {
     func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? { nil }
+    func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? { nil }
 }
 
 nonisolated extension TypstWorld: TypstCompiling {}
@@ -157,6 +161,16 @@ actor TypstCompileService {
         let compiler = compiler
         return try await runOnLargeStackThread {
             Result { try compiler.completions(file: path, byteOffset: byteOffset, explicit: explicit) }
+        }.get()
+    }
+
+    /// Where a click on `page` of the last good preview came from, or nil when it points at nothing (or the service
+    /// is closed). Runs where compiling does, with its deep stack.
+    func jump(page: Int, x: Double, y: Double) async throws -> TypstJump? {
+        guard !closed else { return nil }
+        let compiler = compiler
+        return try await runOnLargeStackThread {
+            Result { try compiler.jump(fromClickOnPage: page, x: x, y: y) }
         }.get()
     }
 

@@ -57,11 +57,24 @@ enum TypstAssetImporter {
         }
     }
 
+    /// The components of `url`'s path with links resolved, also for a part that does not exist yet: the longest
+    /// existing folder is resolved and what follows it is kept as written. (`resolvingSymlinksInPath` alone leaves
+    /// `/private/tmp/x` and `/tmp/x` different while `x` does not exist.)
+    static func canonicalComponents(of url: URL, fileManager: FileManager = .default) -> [String] {
+        var existing = url.standardizedFileURL
+        var tail: [String] = []
+        while existing.pathComponents.count > 1, !fileManager.fileExists(atPath: existing.path) {
+            tail.insert(existing.lastPathComponent, at: 0)
+            existing.deleteLastPathComponent()
+        }
+        return existing.resolvingSymlinksInPath().pathComponents + tail
+    }
+
     /// The path of `file` from `directory`, with `..` where it must go up. Links are resolved on both sides
     /// first, so `/tmp` and `/private/tmp` are the same place.
     static func relativePath(of file: URL, from directory: URL) -> String {
-        let target = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        let base = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let target = canonicalComponents(of: file)
+        let base = canonicalComponents(of: directory)
         var common = 0
         while common < min(target.count, base.count), target[common] == base[common] { common += 1 }
         let ups = Array(repeating: "..", count: base.count - common)
@@ -70,8 +83,8 @@ enum TypstAssetImporter {
 
     /// Whether `file` lies inside `folder`.
     static func isInside(_ file: URL, folder: URL) -> Bool {
-        let target = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        let base = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let target = canonicalComponents(of: file)
+        let base = canonicalComponents(of: folder)
         return target.count > base.count && Array(target[..<base.count]) == base
     }
 

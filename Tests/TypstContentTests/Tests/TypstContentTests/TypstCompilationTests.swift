@@ -24,6 +24,13 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     var delay: TimeInterval = 0
     var pdf: Data? = pdfData()
     var diagnostics: [TypstDiagnostic] = []
+    private var _jumps: [(page: Int, x: Double, y: Double)] = []
+    private var _jumpAnswer: TypstJump?
+    var jumpAnswer: TypstJump? {
+        get { lock.withLock { _jumpAnswer } }
+        set { lock.withLock { _jumpAnswer = newValue } }
+    }
+    var jumps: [(page: Int, x: Double, y: Double)] { lock.withLock { _jumps } }
 
     var overlays: [(path: String, text: String)] { lock.withLock { _overlays } }
     var compiles: Int { lock.withLock { _compiles } }
@@ -33,6 +40,9 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     func setOverlay(path: String, text: String) throws { lock.withLock { _overlays.append((path, text)) } }
     func removeOverlay(path: String) throws {}
     func invalidate(path: String) throws {}
+    func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? {
+        lock.withLock { _jumps.append((page, x, y)); return _jumpAnswer }
+    }
     func compile(generation: UInt64) throws -> TypstCompileOutput {
         if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         lock.withLock { _compiles += 1 }
@@ -373,5 +383,92 @@ final class TypstRealCompilerTests: XCTestCase {
         content.beginCompiling()
         await eventually(timeout: 60) { content.status == .upToDate }
         content.cleanup()
+    }
+}
+
+// MARK: - Preview click to source (T5.1)
+
+@MainActor
+final class TypstSourceJumpFromPreviewTests: XCTestCase {
+    private var box: Sandbox!
+
+    override func setUpWithError() throws { box = try Sandbox() }
+    override func tearDown() async throws { box.remove() }
+
+    private func started(_ text: String, factory: Factory) async throws -> TypstContent {
+        let url = try box.file("doc.typ", text)
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 && !content.isCompiling }
+        return content
+    }
+
+    private func jumped(_ content: TypstContent, from before: Int) async -> TypstSourceJumpRequest? {
+        let moved = await waitUntil(timeout: 3) { content.sourceJump.token > before }
+        return moved ? content.sourceJump : nil
+    }
+
+    func testAClickOnTheMainFileSelectsTheWordItCameFrom() async throws {
+        let factory = Factory()
+        factory.compiler.jumpAnswer = .source(file: "doc.typ", package: nil, byteOffset: 8)
+        let content = try await started("= Hello world\n", factory: factory)
+        content.preview.onSourceClick?(3, 70.5, 120.25)
+        let request = await jumped(content, from: 0)
+        XCTAssertEqual(request?.range, 8..<13, "byte 8 is the `w` of `world`: the word is selected")
+        XCTAssertEqual(factory.compiler.jumps.first?.page, 3)
+        XCTAssertEqual(factory.compiler.jumps.first?.x, 70.5)
+        XCTAssertEqual(factory.compiler.jumps.first?.y, 120.25)
+        content.cleanup()
+    }
+
+    func testByteOffsetsAreReadAsUTF16AfterEmojiAndAccents() async throws {
+        let factory = Factory()
+        // "é😀 target": é is 2 bytes, 😀 is 4, the space 1, so `target` begins at byte 7 and at UTF-16 unit 4.
+        factory.compiler.jumpAnswer = .source(file: "doc.typ", package: nil, byteOffset: 7)
+        let content = try await started("é😀 target\n", factory: factory)
+        content.preview.onSourceClick?(1, 10, 10)
+        let request = await jumped(content, from: 0)
+        XCTAssertEqual(request?.range, 4..<10)
+        content.cleanup()
+    }
+
+    func testAClickThatPointsElsewhereChangesNothing() async throws {
+        let factory = Factory()
+        let content = try await started("= Hi\n", factory: factory)
+        for answer: TypstJump? in [nil, .source(file: "other.typ", package: nil, byteOffset: 2),
+                                   .source(file: "doc.typ", package: "@preview/x:1.0.0", byteOffset: 2),
+                                   .url("https://example.com"), .page(TypstPreviewPosition(page: 1, x: 0, y: 0))] {
+            factory.compiler.jumpAnswer = answer
+            content.preview.onSourceClick?(1, 5, 5)
+            try await Task.sleep(nanoseconds: 120_000_000)
+            XCTAssertEqual(content.sourceJump.token, 0, "\(String(describing: answer))")
+        }
+        XCTAssertEqual(factory.compiler.jumps.count, 5, "each click was asked")
+        content.cleanup()
+    }
+
+    func testEachClickIsANewRequestEvenForTheSamePlace() async throws {
+        let factory = Factory()
+        factory.compiler.jumpAnswer = .source(file: "doc.typ", package: nil, byteOffset: 2)
+        let content = try await started("= Hi\n", factory: factory)
+        content.preview.onSourceClick?(1, 5, 5)
+        _ = await jumped(content, from: 0)
+        let first = content.sourceJump
+        content.preview.onSourceClick?(1, 5, 5)
+        let second = await jumped(content, from: first.token)
+        XCTAssertEqual(second?.range, first.range)
+        XCTAssertEqual(second?.token, first.token + 1)
+        content.cleanup()
+    }
+
+    func testNothingHappensBeforeTheCompilerStarted() async throws {
+        let factory = Factory()
+        factory.compiler.jumpAnswer = .source(file: "doc.typ", package: nil, byteOffset: 2)
+        let url = try box.file("doc.typ", "= Hi\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.preview.onSourceClick?(1, 5, 5)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(content.sourceJump.token, 0)
+        XCTAssertTrue(factory.compiler.jumps.isEmpty)
     }
 }

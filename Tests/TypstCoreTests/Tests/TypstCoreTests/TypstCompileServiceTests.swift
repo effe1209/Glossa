@@ -23,6 +23,10 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     private var completionAnswer: TypstCompletions?
     var completionRequests: [(file: String, offset: Int, explicit: Bool, overlay: String?)] { lock.withLock { completionCalls } }
     func answerCompletions(with value: TypstCompletions?) { lock.withLock { completionAnswer = value } }
+    private var jumpCalls: [(page: Int, x: Double, y: Double)] = []
+    private var jumpAnswer: TypstJump?
+    var jumpRequests: [(page: Int, x: Double, y: Double)] { lock.withLock { jumpCalls } }
+    func answerJumps(with value: TypstJump?) { lock.withLock { jumpAnswer = value } }
 
     var compileCount: Int { lock.withLock { started.count } }
     var returnedCount: Int { lock.withLock { returned } }
@@ -46,6 +50,12 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     }
     func removeOverlay(path: String) throws { lock.withLock { overlays[path] = nil } }
     func invalidate(path: String) throws {}
+    func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? {
+        lock.withLock {
+            jumpCalls.append((page, x, y))
+            return jumpAnswer
+        }
+    }
     func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? {
         lock.withLock {
             completionCalls.append((file, byteOffset, explicit, overlays[file]))
@@ -164,6 +174,20 @@ struct TypstCompileServiceTests {
         await closed.shutdownAndWait()
         #expect(try await closed.completions(path: "main.typ", text: "#", byteOffset: 1, explicit: false) == nil)
         #expect(fake.completionRequests.isEmpty)
+    }
+
+    // MARK: Jumping
+
+    @Test func aClosedServiceAnswersNoJumpAndAClosedOneIsNotAsked() async throws {
+        let fake = FakeCompiler()
+        fake.answerJumps(with: .url("https://example.com"))
+        let service = TypstCompileService(compiler: fake, config: fast)
+        #expect(try await service.jump(page: 2, x: 10, y: 20) == .url("https://example.com"))
+        #expect(fake.jumpRequests.count == 1)
+        #expect(fake.jumpRequests.first?.page == 2)
+        await service.shutdownAndWait()
+        #expect(try await service.jump(page: 2, x: 10, y: 20) == nil)
+        #expect(fake.jumpRequests.count == 1, "the compiler is not asked after the service closed")
     }
 
     // MARK: Coalescing
@@ -531,6 +555,9 @@ private final class CountingWorld: TypstCompiling, @unchecked Sendable {
         lock.withLock { count += 1 }
         return try world.compile(generation: generation)
     }
+    func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? {
+        try world.jump(fromClickOnPage: page, x: x, y: y)
+    }
 }
 
 @Suite("TypstCompileService with a real world")
@@ -570,5 +597,43 @@ struct TypstCompileServiceIntegrationTests {
 
         await service.shutdownAndWait()
         #expect(await waitUntil { events.ended })
+    }
+
+    /// The acceptance of T5.1: a click on a heading on page 3 leads to its place in the source.
+    @Test func aClickOnAHeadingOnThePageThreeLeadsToItsLineInTheSource() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("glossa-typstcore-jump-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = "#set page(width: 10cm, height: 6cm, margin: 1cm)\n"
+        let source = page + "= One\n#pagebreak()\n= Two\n#pagebreak()\n= Third page title é😀\n"
+        try source.write(to: folder.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+
+        let engine = try TypstEngine()
+        let counting = CountingWorld(try engine.makeWorld(root: folder, main: "main.typ"))
+        let service = TypstCompileService(compiler: counting,
+                                          config: TypstCompileServiceConfig(debounce: .milliseconds(40), slowThreshold: .seconds(30), evictAge: 10))
+        let events = Collector(service)
+        try await service.edit(path: "main.typ", text: source)
+        await service.request(.save)
+        #expect(await waitUntil(20) { events.finished.last?.output?.pageCount == 3 })
+
+        // Where the title landed in the preview, then a click just inside it: what a reader's double click does.
+        let titleByte = source.utf8.count - "Third page title é😀\n".utf8.count
+        let landed = try #require(try counting.world.previewPositions(file: "main.typ", byteOffset: titleByte).first)
+        #expect(landed.page == 3)
+        let jump = try #require(try await service.jump(page: landed.page, x: landed.x + 1, y: landed.y - 2))
+        guard case .source(let file, let package, let byteOffset) = jump else {
+            Issue.record("not a source jump: \(jump)")
+            return
+        }
+        #expect(file == "main.typ")
+        #expect(package == nil)
+        #expect(byteOffset >= titleByte && byteOffset <= source.utf8.count, "inside the title's line: \(byteOffset) vs \(titleByte)")
+
+        // Nothing under a click on the margin of a page, and none on a page that does not exist.
+        #expect(try await service.jump(page: 3, x: 1, y: 1) == nil)
+        #expect(try await service.jump(page: 9, x: 50, y: 50) == nil)
+        await service.shutdownAndWait()
     }
 }

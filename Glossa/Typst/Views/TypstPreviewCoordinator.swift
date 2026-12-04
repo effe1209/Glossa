@@ -73,6 +73,8 @@ final class TypstPreviewCoordinator {
     /// The newest generation any result has carried; older results are dropped.
     @ObservationIgnored private var newestGeneration = Int.min
     @ObservationIgnored private weak var pdfView: (any TypstPreviewSurface)?
+    /// Asks the source to show where a click came from: the page (from 1) and the point (points from the page's top-left).
+    @ObservationIgnored var onSourceClick: ((_ page: Int, _ x: Double, _ y: Double) -> Void)?
     /// A place to go to when the first document is shown (a restored one).
     @ObservationIgnored private var pendingPosition: TypstPreviewPosition?
     /// The PDF the document was made from, kept while a hidden tab gives the document back.
@@ -206,6 +208,15 @@ final class TypstPreviewCoordinator {
         let index = min(max(position.page, 0), document.pageCount - 1)
         guard let page = document.page(at: index) else { return }
         view.land(on: PDFDestination(page: page, at: position.point))
+    }
+
+    /// A double click or ⌘-click in the view on `page` at `point` (PDF space): the compiler is asked where it came from.
+    func sourceClick(on page: PDFPage, at point: CGPoint) {
+        guard let document = page.document else { return }
+        let index = document.index(for: page)
+        guard index != NSNotFound else { return }
+        let typst = TypstSourceJump.typstPoint(forPDFPoint: point, pageBounds: page.bounds(for: .mediaBox))
+        onSourceClick?(index + 1, typst.x, typst.y)
     }
 
     func detach(_ view: any TypstPreviewSurface) {

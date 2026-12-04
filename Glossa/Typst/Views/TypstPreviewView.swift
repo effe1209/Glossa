@@ -82,6 +82,8 @@ struct TypstPreviewView: NSViewRepresentable {
         pdfView.showsDocumentActions = false
         // Pinch and the PDF view's own zoom commands are the reader's to use.
         pdfView.onUserZoom = { _ in true }
+        // A double click or ⌘-click shows where the text came from in the source.
+        pdfView.onSourceJump = { [weak coordinator] page, point in coordinator?.sourceClick(on: page, at: point) }
         coordinator.attach(pdfView)
         return TypstPreviewContainer(host: PDFViewHost(pdfView: pdfView))
     }

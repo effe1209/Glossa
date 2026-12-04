@@ -33,6 +33,19 @@ final class TypstContent {
     let diagnostics: TypstDiagnosticsStore
     /// Find and Replace over the source, behind the shared Find bar.
     let find: TypstFindDriver
+    /// The place in the source the reader asked for by double-clicking (or ⌘-clicking) the preview: the tab selects it
+    /// when `token` changes. Nil range before the first one.
+    private(set) var sourceJump = TypstSourceJumpRequest(range: nil, token: 0)
+
+    /// A click on `page` (from 1) of the preview, at (`x`, `y`) points from the page's top-left, asks the source
+    /// to show where that came from.
+    func jumpToSource(page: Int, x: Double, y: Double) {
+        Task { [weak self] in
+            guard let self, let range = await self.compilation?.sourceRange(page: page, x: x, y: y) else { return }
+            self.sourceJump = TypstSourceJumpRequest(range: range, token: self.sourceJump.token + 1)
+        }
+    }
+
     /// Where menus and bars insert snippets: the source editor fills it while it is on screen.
     let snippets = TypstSnippetPort()
     /// Whether a snippet can be inserted now: the source editor must be showing.
@@ -148,6 +161,7 @@ final class TypstContent {
                                             setCompiling: { [weak self] in self?.isCompiling = $0 })
         compilation = driver
         compileHandler = { [weak driver] in driver?.request(.manual) }
+        preview.onSourceClick = { [weak self] page, x, y in self?.jumpToSource(page: page, x: x, y: y) }
         buffer.onTextChange = { [weak driver] in driver?.textChanged($0) }
     }
 
@@ -210,7 +224,6 @@ extension TypstContent: TabDocument {
 
     var isDirty: Bool { buffer.isDirty }
 
-    /// The file name without its extension, as Markdown shows it in prompts.
     /// What the source editor asks while typing; nil until compiling can be done for this tab.
     var completionProvider: TypstCompletionProvider {
         { [weak self] text, caret, explicit in
@@ -218,6 +231,7 @@ extension TypstContent: TabDocument {
         }
     }
 
+    /// The file name without its extension, as Markdown shows it in prompts.
     var documentTitle: String { buffer.url?.deletingPathExtension().lastPathComponent ?? "Untitled" }
 
     var needsSaveAs: Bool { buffer.needsSaveAs }

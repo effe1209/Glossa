@@ -86,8 +86,8 @@ struct TypstImageInsertion {
 
     /// Whether what the reader allowed is `folder` itself or a folder above it.
     static func covers(_ granted: URL, _ folder: URL) -> Bool {
-        let allowed = granted.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        let needed = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let allowed = TypstAssetImporter.canonicalComponents(of: granted)
+        let needed = TypstAssetImporter.canonicalComponents(of: folder)
         return needed.count >= allowed.count && Array(needed[..<allowed.count]) == allowed
     }
 }
