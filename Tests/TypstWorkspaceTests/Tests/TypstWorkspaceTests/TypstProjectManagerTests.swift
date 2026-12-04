@@ -349,4 +349,87 @@ final class TypstProjectManagerTests: XCTestCase {
         XCTAssertNil(book.relativePath(of: root))
         XCTAssertNil(book.relativePath(of: base.appendingPathComponent("x.typ")))
     }
+
+    // MARK: T6.10 promoting a single file
+
+    func testPromotingAFileMakesItTheMainFileOfItsFolder() throws {
+        let root = try project("book", files: ["main.typ", "notes.typ", "chapters/a.typ"])
+        let m = manager()
+        let owner = NSObject(), tab = UUID()
+        guard case .success(let p) = m.promote(file: root.appendingPathComponent("notes.typ"), in: root, owner: owner, tabID: tab) else {
+            return XCTFail("promotion failed")
+        }
+        XCTAssertEqual(p.mainFile, .resolved("notes.typ", .chosen))
+        XCTAssertTrue(m.project(owner: owner, tabID: tab) === p)
+        XCTAssertEqual(m.workspace(of: p)?.mainFile, "notes.typ")
+    }
+
+    func testPromotingFindsTheFileInASubfolderOfTheGrantedFolder() throws {
+        let root = try project("book", files: ["chapters/a.typ"])
+        let m = manager()
+        guard case .success(let p) = m.promote(file: root.appendingPathComponent("chapters/a.typ"), in: root, owner: NSObject(), tabID: UUID()) else {
+            return XCTFail("promotion failed")
+        }
+        XCTAssertEqual(p.mainFile, .resolved("chapters/a.typ", .chosen))
+    }
+
+    func testAFileOutsideTheFolderCannotBePromotedThere() throws {
+        let root = try project("book", files: ["main.typ"])
+        let other = try project("other", files: ["x.typ"])
+        let m = manager()
+        let result = m.promote(file: other.appendingPathComponent("x.typ"), in: root, owner: NSObject(), tabID: UUID())
+        XCTAssertEqual(result.failure, .fileOutsideFolder)
+        XCTAssertTrue(m.projects.isEmpty)
+    }
+
+    func testTheFolderItselfIsNotAFileOfTheFolder() throws {
+        let root = try project("book", files: ["main.typ"])
+        let m = manager()
+        XCTAssertEqual(m.promote(file: root, in: root, owner: NSObject(), tabID: UUID()).failure, .fileOutsideFolder)
+        XCTAssertTrue(m.projects.isEmpty)
+    }
+
+    func testAFileThatCannotBeMainLeavesNothingOpen() throws {
+        let root = try project("book", files: ["main.typ", "data.txt"])
+        let m = manager()
+        let result = m.promote(file: root.appendingPathComponent("data.txt"), in: root, owner: NSObject(), tabID: UUID())
+        XCTAssertEqual(result.failure, .notAMainFile)
+        XCTAssertTrue(m.projects.isEmpty)
+        XCTAssertEqual(fake.starts.count, fake.stops.count)
+    }
+
+    func testAFolderOpenInAnotherTabIsNotTakenOver() throws {
+        let root = try project("book", files: ["main.typ", "notes.typ"])
+        let m = manager()
+        guard case .opened(let existing) = m.open(folder: root) else { return XCTFail() }
+        let first = NSObject()
+        m.attach(existing, owner: first, tabID: UUID())
+        defer { withExtendedLifetime(first) {} }
+        let result = m.promote(file: root.appendingPathComponent("notes.typ"), in: root, owner: NSObject(), tabID: UUID())
+        XCTAssertEqual(result.failure, .folderAlreadyOpen(existing))
+        XCTAssertEqual(m.projects.count, 1)
+        XCTAssertEqual(existing.mainFile, .resolved("main.typ", .mainTyp))
+    }
+
+    func testAFolderOpenButShownNowhereIsTakenOver() throws {
+        let root = try project("book", files: ["main.typ", "notes.typ"])
+        let m = manager()
+        guard case .opened(let existing) = m.open(folder: root) else { return XCTFail() }
+        let owner = NSObject(), tab = UUID()
+        guard case .success(let p) = m.promote(file: root.appendingPathComponent("notes.typ"), in: root, owner: owner, tabID: tab) else {
+            return XCTFail("promotion failed")
+        }
+        XCTAssertTrue(p === existing)
+        XCTAssertEqual(m.projects.count, 1)
+        XCTAssertTrue(m.project(owner: owner, tabID: tab) === p)
+    }
+
+    func testAnUnreadableFolderIsReported() throws {
+        let result = manager().promote(file: base.appendingPathComponent("gone/a.typ"), in: base.appendingPathComponent("gone"), owner: NSObject(), tabID: UUID())
+        XCTAssertEqual(result.failure, .folderFailed(.notAFolder))
+    }
+}
+
+private extension Result {
+    var failure: Failure? { if case .failure(let f) = self { f } else { nil } }
 }

@@ -42,18 +42,60 @@ extension TabManager {
             tell: { [weak self] in self?.postTransientToast($0) })
         let outcome = TypstFolderOpening.run(folder: url, manager: manager, owner: self, seams: seams)
         if case .opened(let tab) = outcome, let project = manager.project(owner: self, tabID: tab) {
-            // The folder is the compiler's root, and the tab can open the folder's other files.
-            if case .resolved(let main, _) = project.mainFile { sessions[tab]?.content.typst?.attachProject(root: project.folder, main: main) }
-            if let typst = sessions[tab]?.content.typst { wireDiskChanges(of: typst, tab: tab) }
-            // The project lives as long as the tab that shows it.
-            sessions[tab]?.content.typst?.onCleanup = { [weak manager, weak project] in
-                guard let manager, let project else { return }
-                manager.close(project)
-            }
-            // A project shows its files from the start; ⌥⌘S hides them.
-            sessions[tab]?.uiState.showingOutline = true
-            restoreProject(in: tab)
+            adoptProject(project, in: tab)
             if bringsToFront { WindowRegistry.shared.bringToFront(for: self) }
+        }
+    }
+
+    /// Makes the Typst tab `tab` show `project`: the folder is the compiler's root, the tab can open the folder's other
+    /// files, and the project lives as long as the tab.
+    private func adoptProject(_ project: TypstProject, in tab: UUID) {
+        let manager = TypstProjectManager.shared
+        if case .resolved(let main, _) = project.mainFile { sessions[tab]?.content.typst?.attachProject(root: project.folder, main: main) }
+        if let typst = sessions[tab]?.content.typst { wireDiskChanges(of: typst, tab: tab) }
+        sessions[tab]?.content.typst?.onCleanup = { [weak manager, weak project] in
+            guard let manager, let project else { return }
+            manager.close(project)
+        }
+        // A project shows its files from the start; ⌥⌘S hides them.
+        sessions[tab]?.uiState.showingOutline = true
+        restoreProject(in: tab)
+    }
+
+    /// Whether the tab in front is a single saved Typst file that can become a project.
+    var canPromoteActiveTypstFile: Bool {
+        guard let id = activeTabID, let typst = sessions[id]?.content.typst else { return false }
+        return typst.projectFiles == nil && typst.buffer.url != nil
+    }
+
+    /// File ▸ Open Containing Folder as Project: the file in front becomes the main file of a project made of its folder,
+    /// in the same tab, with its unsaved changes and its place untouched.
+    func promoteActiveTypstFile() {
+        guard let tab = activeTabID else { return }
+        promoteTypstFile(in: tab, ask: { folder in
+            guard !TestEnvironment.isRunningTests else { return nil }
+            return TypstContent.pickFolder(startingAt: folder, purpose: "show the files next to this document as a project")
+        })
+    }
+
+    /// `ask` gives the folder's permission when the tab does not hold it already (nil if the reader refuses).
+    func promoteTypstFile(in tab: UUID, ask: (URL) -> URL?) {
+        guard let typst = sessions[tab]?.content.typst, typst.projectFiles == nil, let file = typst.buffer.url else { return }
+        guard let folder = typst.allowFolder(file.deletingLastPathComponent(), ask: ask) else { return }
+        switch TypstProjectManager.shared.promote(file: file, in: folder, owner: self, tabID: tab) {
+        case .success(let project):
+            adoptProject(project, in: tab)
+            scheduleSessionSave()
+        case .failure(.folderAlreadyOpen(let existing)):
+            if !WindowRegistry.shared.activateProjectTab(existing, bringsToFront: true) {
+                postTransientToast("“\(existing.folder.lastPathComponent)” is already open as a project.")
+            }
+        case .failure(.fileOutsideFolder):
+            postTransientToast("Choose the folder that contains “\(file.lastPathComponent)”.")
+        case .failure(.notAMainFile):
+            postTransientToast("“\(file.lastPathComponent)” can’t be the main file of a project.")
+        case .failure(.folderFailed):
+            postTransientToast("Glossa can’t read the folder “\(folder.lastPathComponent)”.")
         }
     }
 

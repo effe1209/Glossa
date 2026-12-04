@@ -46,6 +46,10 @@ final class TypstProject {
     }
 }
 
+extension TypstProject: Equatable {
+    nonisolated static func == (a: TypstProject, b: TypstProject) -> Bool { a === b }
+}
+
 @MainActor
 final class TypstProjectManager {
     enum Failure: Equatable {
@@ -130,6 +134,41 @@ final class TypstProjectManager {
         projects
             .filter { $0.relativePath(of: file) != nil }
             .max { $0.folder.pathComponents.count < $1.folder.pathComponents.count }
+    }
+
+    // MARK: Promoting a single file
+
+    enum PromotionFailure: Error, Equatable {
+        /// The file is not inside the folder.
+        case fileOutsideFolder
+        /// The folder is a project already, shown in another tab.
+        case folderAlreadyOpen(TypstProject)
+        /// The file cannot be the main file (not a Typst document).
+        case notAMainFile
+        case folderFailed(Failure)
+    }
+
+    /// Makes the project of `folder` out of a tab that shows the single file `file`: the file becomes the main one. The
+    /// project is tied to `tabID` of `owner`. Nothing stays open on failure.
+    func promote(file: URL, in folder: URL, owner: AnyObject, tabID: UUID) -> Result<TypstProject, PromotionFailure> {
+        let probe = Self.canonical(folder)
+        guard Self.components(file).count > probe.pathComponents.count,
+              Array(Self.components(file).prefix(probe.pathComponents.count)) == probe.pathComponents else { return .failure(.fileOutsideFolder) }
+        let project: TypstProject
+        switch open(folder: folder) {
+        case .failed(let failure): return .failure(.folderFailed(failure))
+        case .alreadyOpen(let existing):
+            // Open but shown nowhere (its tab went away): this tab can take it over.
+            guard existing.owner == nil else { return .failure(.folderAlreadyOpen(existing)) }
+            project = existing
+        case .opened(let new): project = new
+        }
+        guard let path = project.relativePath(of: file), setMainFile(path, for: project) else {
+            close(project)
+            return .failure(.notAMainFile)
+        }
+        attach(project, owner: owner, tabID: tabID)
+        return .success(project)
     }
 
     // MARK: Showing

@@ -61,6 +61,8 @@ struct TypstTabView: View {
         }
         .task { content.beginCompiling() }
         .task { openExplorerIfProject() }
+        // A single file that became a project gets its file column too.
+        .onChange(of: content.projectFiles != nil) { _, _ in openExplorerIfProject() }
         // Until the folder is watched, a compilation is when the tree is read again.
         .onChange(of: content.diagnostics.generation) { _, _ in explorer?.reload() }
         // Something in the folder changed on disk: the tree is read again, and a file that was reloaded is said.

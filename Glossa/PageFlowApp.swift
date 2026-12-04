@@ -203,6 +203,11 @@ struct GlossaApp: App {
         .keyboardShortcut(for: "openFolder")
         .disabled(focusedTabManager == nil)
 
+        Button("Open Containing Folder as Project") {
+            focusedTabManager?.promoteActiveTypstFile()
+        }
+        .disabled(focusedTabManager?.canPromoteActiveTypstFile != true)
+
         Menu("Open Recent") {
             ForEach(recentFilesManager.recentFiles) { recentFile in
                 Button(recentFile.displayName) {
