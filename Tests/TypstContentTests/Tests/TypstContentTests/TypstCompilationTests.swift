@@ -31,6 +31,11 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
         set { lock.withLock { _jumpAnswer = newValue } }
     }
     var jumps: [(page: Int, x: Double, y: Double)] { lock.withLock { _jumps } }
+    private var _targets: [Int: (page: Int, x: Double, y: Double)] = [:]
+    private var _targetQueries: [Int] = []
+    /// What the compiler says about the text at a byte offset; nothing for any other.
+    func answerTarget(atByte byte: Int, _ target: (page: Int, x: Double, y: Double)) { lock.withLock { _targets[byte] = target } }
+    var targetQueries: [Int] { lock.withLock { _targetQueries } }
 
     var overlays: [(path: String, text: String)] { lock.withLock { _overlays } }
     var compiles: Int { lock.withLock { _compiles } }
@@ -40,6 +45,9 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     func setOverlay(path: String, text: String) throws { lock.withLock { _overlays.append((path, text)) } }
     func removeOverlay(path: String) throws {}
     func invalidate(path: String) throws {}
+    func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
+        lock.withLock { _targetQueries.append(byteOffset); return _targets[byteOffset] }
+    }
     func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? {
         lock.withLock { _jumps.append((page, x, y)); return _jumpAnswer }
     }
@@ -470,5 +478,103 @@ final class TypstSourceJumpFromPreviewTests: XCTestCase {
         try await Task.sleep(nanoseconds: 150_000_000)
         XCTAssertEqual(content.sourceJump.token, 0)
         XCTAssertTrue(factory.compiler.jumps.isEmpty)
+    }
+}
+
+// MARK: - Source to preview (T5.2)
+
+@MainActor
+final class TypstShowInPreviewTests: XCTestCase {
+    private var box: Sandbox!
+
+    override func setUpWithError() throws { box = try Sandbox() }
+    override func tearDown() async throws { box.remove() }
+
+    private func started(_ text: String, factory: Factory) async throws -> TypstContent {
+        let url = try box.file("doc.typ", text)
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 && !content.isCompiling }
+        return content
+    }
+
+    func testTheCursorsTextIsAskedAboutAndItsPlaceReturned() async throws {
+        let factory = Factory()
+        factory.compiler.answerTarget(atByte: 6, (3, 40, 120))
+        let content = try await started("= Hello\n", factory: factory)
+        let target = await content.compilation?.previewTarget(cursor: 6)
+        XCTAssertEqual(target?.page, 3)
+        XCTAssertEqual(target?.x, 40)
+        XCTAssertEqual(target?.y, 120)
+        XCTAssertEqual(factory.compiler.targetQueries, [6], "asked once: the first place had an answer")
+        content.cleanup()
+    }
+
+    func testAQuietCursorTriesThePlacesAroundItNearestFirst() async throws {
+        let factory = Factory()
+        // "ab\n\n  cd\n": the cursor on the blank line (byte 3); text above at 0, text below at byte 6.
+        factory.compiler.answerTarget(atByte: 6, (2, 10, 20))
+        let content = try await started("ab\n\n  cd\n", factory: factory)
+        let target = await content.compilation?.previewTarget(cursor: 3)
+        XCTAssertEqual(target?.page, 2)
+        XCTAssertEqual(factory.compiler.targetQueries, [3, 0, 6], "the cursor, the line above, the line below: the first with an answer wins")
+        content.cleanup()
+    }
+
+    func testOffsetsAreBytesAfterEmojiAndAccents() async throws {
+        let factory = Factory()
+        // "é😀 ab": the cursor after the space is at UTF-16 unit 4 and at byte 7.
+        factory.compiler.answerTarget(atByte: 7, (1, 5, 5))
+        let content = try await started("é😀 ab\n", factory: factory)
+        let target = await content.compilation?.previewTarget(cursor: 4)
+        XCTAssertEqual(target?.page, 1)
+        XCTAssertEqual(factory.compiler.targetQueries.first, 7)
+        content.cleanup()
+    }
+
+    func testNothingFoundIsNil() async throws {
+        let factory = Factory()
+        let content = try await started("a\nb\n", factory: factory)
+        let target = await content.compilation?.previewTarget(cursor: 2)
+        XCTAssertNil(target)
+        XCTAssertGreaterThan(factory.compiler.targetQueries.count, 1, "the neighbours were tried")
+        content.cleanup()
+    }
+
+    func testAskingBeforeTheCompilerStartedAsksNothing() async throws {
+        let factory = Factory()
+        let url = try box.file("doc.typ", "a\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        let target = await content.compilation?.previewTarget(cursor: 0)
+        XCTAssertNil(target)
+        XCTAssertTrue(factory.compiler.targetQueries.isEmpty)
+    }
+
+    func testTheCommandCountsItsRequestsAndSaysWhenThereWasNoPlace() async throws {
+        let factory = Factory()
+        let content = try await started("a\n", factory: factory)
+        XCTAssertEqual(content.previewRequests, 0)
+        content.showInPreview()
+        let missed = await waitUntil(timeout: 3) { content.previewMisses == 1 }
+        XCTAssertTrue(missed, "no place: it is said")
+        XCTAssertEqual(content.previewRequests, 1)
+
+        factory.compiler.answerTarget(atByte: 0, (1, 5, 5))
+        content.showInPreview()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(content.previewRequests, 2)
+        XCTAssertEqual(content.previewMisses, 1, "a place was found: nothing to say")
+        content.cleanup()
+    }
+
+    func testThereIsAPreviewToShowAPlaceInOnceADocumentHasCompiled() async throws {
+        let factory = Factory()
+        let url = try box.file("doc.typ", "a\n")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        XCTAssertFalse(content.canShowInPreview)
+        content.beginCompiling()
+        let shown = await waitUntil(timeout: 5) { content.canShowInPreview }
+        XCTAssertTrue(shown)
+        content.cleanup()
     }
 }

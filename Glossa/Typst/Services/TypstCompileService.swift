@@ -40,14 +40,22 @@ nonisolated protocol TypstCompiling: Sendable {
     /// Where a click on `page` of the last good preview (points from the page's top-left) came from. Optional: a
     /// compiler that cannot say, says nothing.
     func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump?
+    /// Where the text at byte `byteOffset` of `file` landed in the last good preview (page from 1, then points from the
+    /// page's top-left), or nil when that is not a place the layout kept. Optional: a compiler that cannot say, says nothing.
+    func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)?
 }
 
 nonisolated extension TypstCompiling {
     func completions(file: String, byteOffset: Int, explicit: Bool) throws -> TypstCompletions? { nil }
     func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? { nil }
+    func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? { nil }
 }
 
-nonisolated extension TypstWorld: TypstCompiling {}
+nonisolated extension TypstWorld: TypstCompiling {
+    func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
+        try previewPositions(file: file, byteOffset: byteOffset).first.map { ($0.page, $0.x, $0.y) }
+    }
+}
 
 /// Why a compilation was asked for.
 nonisolated enum TypstCompileReason: Sendable, Equatable {
@@ -171,6 +179,15 @@ actor TypstCompileService {
         let compiler = compiler
         return try await runOnLargeStackThread {
             Result { try compiler.jump(fromClickOnPage: page, x: x, y: y) }
+        }.get()
+    }
+
+    /// Where the text at byte `byteOffset` of `path` landed in the last good preview, or nil. Runs where compiling does.
+    func previewTarget(path: String, byteOffset: Int) async throws -> (page: Int, x: Double, y: Double)? {
+        guard !closed else { return nil }
+        let compiler = compiler
+        return try await runOnLargeStackThread {
+            Result { try compiler.previewTarget(file: path, byteOffset: byteOffset) }
         }.get()
     }
 

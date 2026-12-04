@@ -30,6 +30,17 @@ extension StablePDFView: TypstPreviewSurface {
 
     func thawFrame() { frozenFrame?.removeFromSuperview() }
 
+    var visibleHeightInPageUnits: CGFloat { scaleFactor > 0 ? bounds.height / scaleFactor : 0 }
+
+    /// A ring that spreads and fades over `point` of `page`, over the view, so the eye finds the place the source asked for.
+    func flash(on page: PDFPage, at point: CGPoint) {
+        guard let host = superview else { return }
+        let center = host.convert(convert(point, from: page), from: self)
+        let ring = TypstRevealRing(center: center)
+        host.addSubview(ring, positioned: .above, relativeTo: self)
+        ring.play()
+    }
+
     private var frozenFrame: NSView? { superview?.subviews.first { $0.identifier == Self.frozenTag } }
 }
 
@@ -92,5 +103,52 @@ struct TypstPreviewView: NSViewRepresentable {
 
     static func dismantleNSView(_ container: TypstPreviewContainer, coordinator: Handle) {
         coordinator.model.detach(container.host.pdfView)
+    }
+}
+
+/// The ring `flash` draws: it takes no clicks, and removes itself when it has faded.
+final class TypstRevealRing: NSView {
+    private static let diameter: CGFloat = 34
+
+    init(center: CGPoint) {
+        super.init(frame: NSRect(x: center.x - Self.diameter, y: center.y - Self.diameter, width: Self.diameter * 2, height: Self.diameter * 2))
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override var isFlipped: Bool { true }
+
+    func play() {
+        guard let layer else { return }
+        let ring = CAShapeLayer()
+        let size = Self.diameter
+        ring.frame = CGRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
+        ring.path = CGPath(ellipseIn: CGRect(origin: .zero, size: ring.frame.size), transform: nil)
+        ring.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+        ring.strokeColor = NSColor.controlAccentColor.cgColor
+        ring.lineWidth = 2
+        layer.addSublayer(ring)
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        let group = CAAnimationGroup()
+        group.duration = reduceMotion ? 0.9 : 0.8
+        group.animations = [fade]
+        if !reduceMotion {
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 0.4
+            grow.toValue = 1.5
+            group.animations = [grow, fade]
+        }
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        group.isRemovedOnCompletion = false
+        group.fillMode = .forwards
+        ring.add(group, forKey: "reveal")
+        DispatchQueue.main.asyncAfter(deadline: .now() + group.duration + 0.05) { [weak self] in self?.removeFromSuperview() }
     }
 }

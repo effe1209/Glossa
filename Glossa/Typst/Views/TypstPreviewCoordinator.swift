@@ -31,11 +31,17 @@ protocol TypstPreviewSurface: AnyObject {
     func freezeFrame()
     /// Takes that picture away once the new pages are on screen.
     func thawFrame()
+    /// How tall the view is in page units (its height over its scale).
+    var visibleHeightInPageUnits: CGFloat { get }
+    /// Marks a place for a moment: a ring that spreads and fades over `point` (page space) of `page`.
+    func flash(on page: PDFPage, at point: CGPoint)
 }
 
 extension TypstPreviewSurface {
     func freezeFrame() {}
     func thawFrame() {}
+    var visibleHeightInPageUnits: CGFloat { 0 }
+    func flash(on page: PDFPage, at point: CGPoint) {}
 }
 
 /// Where the reader is in the preview.
@@ -140,6 +146,7 @@ final class TypstPreviewCoordinator {
         DispatchQueue.main.async { [weak self, weak view] in
             guard let self, let view else { return }
             self.applyFirstDocumentSettings(to: view)
+            self.applyPendingReveal()
         }
     }
 
@@ -208,6 +215,41 @@ final class TypstPreviewCoordinator {
         let index = min(max(position.page, 0), document.pageCount - 1)
         guard let page = document.page(at: index) else { return }
         view.land(on: PDFDestination(page: page, at: position.point))
+    }
+
+    // MARK: Reveal (from the source)
+
+    /// A place to show once there is a view and a document to show it in: set by `reveal` when there is not one yet (the
+    /// preview was hidden when it was asked for).
+    @ObservationIgnored private var pendingReveal: (page: Int, x: Double, y: Double)?
+
+    /// Scrolls the preview so that the place (`page` from 1, then points from the page's top-left) is in the middle of the
+    /// view, and marks it for a moment. With no view or no document yet the place is kept and shown as soon as they are
+    /// there. Returns false for a page the document does not have.
+    @discardableResult
+    func reveal(page: Int, x: Double, y: Double) -> Bool {
+        guard let view = pdfView, let document = view.document, document.pageCount > 0 else {
+            pendingReveal = (page, x, y)
+            return true
+        }
+        pendingReveal = nil
+        guard page >= 1, page <= document.pageCount, let pdfPage = document.page(at: page - 1) else { return false }
+        let bounds = pdfPage.bounds(for: .mediaBox)
+        let landing = TypstPreviewReveal.landingPoint(typstY: y, pageBounds: bounds, visibleHeight: view.visibleHeightInPageUnits)
+        view.land(on: PDFDestination(page: pdfPage, at: landing))
+        let target = CGPoint(x: bounds.minX + CGFloat(x), y: bounds.maxY - CGFloat(y))
+        // After the scroll has been laid out.
+        DispatchQueue.main.async { [weak view] in view?.flash(on: pdfPage, at: target) }
+        return true
+    }
+
+    /// Shows a place that was asked for before the view and document were there.
+    private func applyPendingReveal() {
+        guard let pending = pendingReveal else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pendingReveal != nil, self.pdfView?.document != nil else { return }
+            self.reveal(page: pending.page, x: pending.x, y: pending.y)
+        }
     }
 
     /// A double click or ⌘-click in the view on `page` at `point` (PDF space): the compiler is asked where it came from.
@@ -304,6 +346,7 @@ final class TypstPreviewCoordinator {
         applyScaleLimits(to: view)
         if isFirstDocument {
             applyFirstDocumentSettings(to: view)
+            applyPendingReveal()
             return
         }
         guard let anchor, let last = new.page(at: new.pageCount - 1) else { return }

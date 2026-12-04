@@ -627,4 +627,110 @@ final class TypstPreviewCoordinatorTests: XCTestCase {
         surface.view.mouseDown(with: mouseDown(surface, at: inside, clickCount: 1, command: true))
         XCTAssertEqual(jumps.count, 2)
     }
+
+    // MARK: Reveal from the source (T5.2)
+
+    func testARevealPutsThePlaceInTheMiddleOfTheView() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)
+        surface.view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(coordinator.reveal(page: 3, x: 40, y: 100))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let page = try XCTUnwrap(surface.view.document?.page(at: 2))
+        XCTAssertTrue(surface.view.visiblePages.contains { $0 === page })
+        // The place is 40 points right and 100 down from the page's top-left: 500 up from its bottom in PDF space.
+        let inView = surface.view.convert(CGPoint(x: 40, y: 500), from: page)
+        XCTAssertEqual(inView.y, surface.view.bounds.midY, accuracy: surface.view.bounds.height * 0.25,
+                       "near the middle of the view, not at its top edge")
+    }
+
+    func testARevealOfAPageTheDocumentDoesNotHaveIsRefused() async {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        XCTAssertFalse(coordinator.reveal(page: 3, x: 0, y: 0))
+        XCTAssertFalse(coordinator.reveal(page: 0, x: 0, y: 0))
+        XCTAssertFalse(coordinator.reveal(page: -1, x: 0, y: 0))
+    }
+
+    func testARevealAskedBeforeTheViewAndDocumentAreThereIsShownWhenTheyAre() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        XCTAssertTrue(coordinator.reveal(page: 3, x: 40, y: 100), "kept, not lost")
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)
+        surface.view.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let page = try XCTUnwrap(surface.view.document?.page(at: 2))
+        XCTAssertTrue(surface.view.visiblePages.contains { $0 === page }, "the preview went to the place that was asked for")
+    }
+
+    func testARevealAskedWhenTheDocumentIsThereButNoViewIsShownWhenAViewArrives() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)   // no view yet: a hidden tab
+        XCTAssertTrue(coordinator.reveal(page: 3, x: 40, y: 100))
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        surface.view.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let page = try XCTUnwrap(surface.view.document?.page(at: 2))
+        XCTAssertTrue(surface.view.visiblePages.contains { $0 === page })
+    }
+
+    func testAShownRevealIsNotRepeatedWhenAViewIsRebuilt() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        _ = coordinator.reveal(page: 3, x: 40, y: 100)
+        let first = Surface()
+        coordinator.attach(first.view)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        coordinator.detach(first.view)
+        let second = Surface()
+        coordinator.attach(second.view)
+        second.view.layoutSubtreeIfNeeded()
+        let top = try XCTUnwrap(second.view.document?.page(at: 0))
+        second.view.land(on: PDFDestination(page: top, at: CGPoint(x: 0, y: 600)))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(second.view.visiblePages.contains { $0 === top }, "the reveal was used up")
+    }
+
+    func testARevealIsShownOnlyOnce() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        _ = coordinator.reveal(page: 2, x: 0, y: 0)
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 1)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        // The reader scrolls away; a later document does not pull the view back.
+        let first = try XCTUnwrap(surface.view.document?.page(at: 0))
+        surface.view.land(on: PDFDestination(page: first, at: CGPoint(x: 0, y: 600)))
+        await coordinator.show(pdf: makePDF(pages: 3), generation: 2)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let firstOfNew = try XCTUnwrap(surface.view.document?.page(at: 0))
+        XCTAssertTrue(surface.view.visiblePages.contains { $0 === firstOfNew }, "the reader's place, not the revealed one")
+    }
+
+    func testTheRingMarksThePlaceThenGoesAway() async throws {
+        let surface = Surface()
+        let coordinator = TypstPreviewCoordinator()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 2), generation: 1)
+        surface.view.layoutSubtreeIfNeeded()
+        func rings() -> Int { surface.host.subviews.filter { $0 is TypstRevealRing }.count }
+        XCTAssertTrue(coordinator.reveal(page: 1, x: 100, y: 100))
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(rings(), 1)
+        let ring = try XCTUnwrap(surface.host.subviews.first { $0 is TypstRevealRing })
+        XCTAssertNil(ring.hitTest(CGPoint(x: ring.frame.midX, y: ring.frame.midY)), "it takes no clicks, even at its middle")
+        // It is centred on the place: 100 points right of the page's left edge and 100 down from its top (500 up from the bottom).
+        let page = try XCTUnwrap(surface.view.document?.page(at: 0))
+        let expected = surface.host.convert(surface.view.convert(CGPoint(x: 100, y: 500), from: page), from: surface.view)
+        XCTAssertEqual(ring.frame.midX, expected.x, accuracy: 3)
+        XCTAssertEqual(ring.frame.midY, expected.y, accuracy: 3)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(rings(), 0)
+    }
 }

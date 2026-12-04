@@ -144,6 +144,20 @@ final class TypstCompilationDriver {
         return TypstSourceJump.range(in: text, offset: offset)
     }
 
+    /// Where the cursor's text (`cursor`, UTF-16 units of the buffer) is in the preview: page from 1, then points from the
+    /// page's top-left. Where the cursor itself is not a place the layout kept (a blank line, a comment), the places
+    /// near it are tried (`TypstPreviewReveal.candidateOffsets`). Nil when none is.
+    func previewTarget(cursor: Int) async -> (page: Int, x: Double, y: Double)? {
+        guard hasStarted, failure == nil, let service else { return nil }
+        let text = buffer.text
+        let offsets = TextOffsets(text)
+        for candidate in TypstPreviewReveal.candidateOffsets(in: text, cursor: cursor) {
+            guard let byte = offsets.byteOffset(forUTF16: candidate) else { continue }
+            if let target = try? await service.previewTarget(path: location.main, byteOffset: byte) { return target }
+        }
+        return nil
+    }
+
     /// The file was written: compile at once.
     func documentSaved() {
         guard hasStarted else { return }

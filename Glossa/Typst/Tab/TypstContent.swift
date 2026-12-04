@@ -46,6 +46,28 @@ final class TypstContent {
         }
     }
 
+    /// Bumps when the reader asks to see the cursor's place in the preview: the tab shows the preview if it is hidden.
+    private(set) var previewRequests = 0
+    /// Bumps when a request found no place for the cursor's text in the preview.
+    private(set) var previewMisses = 0
+
+    /// Whether there is a preview to show a place in.
+    var canShowInPreview: Bool { preview.document != nil }
+
+    /// Scrolls the preview to where the text at the cursor landed, and marks it for a moment. A place that is not in the
+    /// preview (the text compiled to nothing, or it has not compiled yet) is said by `previewMisses`.
+    func showInPreview() {
+        previewRequests += 1
+        let cursor = buffer.cursorOffset
+        Task { [weak self] in
+            guard let self else { return }
+            if let target = await self.compilation?.previewTarget(cursor: cursor), self.preview.reveal(page: target.page, x: target.x, y: target.y) {
+                return
+            }
+            self.previewMisses += 1
+        }
+    }
+
     /// Where menus and bars insert snippets: the source editor fills it while it is on screen.
     let snippets = TypstSnippetPort()
     /// Whether a snippet can be inserted now: the source editor must be showing.

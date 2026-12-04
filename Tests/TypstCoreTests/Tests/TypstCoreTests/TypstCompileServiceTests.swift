@@ -558,6 +558,9 @@ private final class CountingWorld: TypstCompiling, @unchecked Sendable {
     func jump(fromClickOnPage page: Int, x: Double, y: Double) throws -> TypstJump? {
         try world.jump(fromClickOnPage: page, x: x, y: y)
     }
+    func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
+        try world.previewTarget(file: file, byteOffset: byteOffset)
+    }
 }
 
 @Suite("TypstCompileService with a real world")
@@ -635,5 +638,42 @@ struct TypstCompileServiceIntegrationTests {
         #expect(try await service.jump(page: 3, x: 1, y: 1) == nil)
         #expect(try await service.jump(page: 9, x: 50, y: 50) == nil)
         await service.shutdownAndWait()
+    }
+
+    /// T5.2: the cursor in the third heading's text leads to the third page; a comment leads nowhere.
+    @Test func theCursorInAHeadingOnThePageThreeLeadsToThatPage() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("glossa-typstcore-reveal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = "#set page(width: 10cm, height: 6cm, margin: 1cm)\n"
+        let comment = "// just a note\n"
+        let source = page + "= One\n#pagebreak()\n= Two\n#pagebreak()\n" + comment + "= Third page title é😀\n"
+        try source.write(to: folder.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+
+        let engine = try TypstEngine()
+        let counting = CountingWorld(try engine.makeWorld(root: folder, main: "main.typ"))
+        let service = TypstCompileService(compiler: counting,
+                                          config: TypstCompileServiceConfig(debounce: .milliseconds(40), slowThreshold: .seconds(30), evictAge: 10))
+        let events = Collector(service)
+        try await service.edit(path: "main.typ", text: source)
+        await service.request(.save)
+        #expect(await waitUntil(20) { events.finished.last?.output?.pageCount == 3 })
+
+        let titleByte = source.utf8.count - "Third page title é😀\n".utf8.count
+        let target = try #require(try await service.previewTarget(path: "main.typ", byteOffset: titleByte))
+        #expect(target.page == 3)
+        #expect(target.x > 0 && target.y > 0)
+        // The cursor in the middle of the title's text is the same line.
+        let inside = try #require(try await service.previewTarget(path: "main.typ", byteOffset: titleByte + 6))
+        #expect(inside.page == 3)
+        // A comment is not in the preview.
+        let commentByte = source.utf8.count - (comment + "= Third page title é😀\n").utf8.count + 4
+        #expect(try await service.previewTarget(path: "main.typ", byteOffset: commentByte) == nil)
+        // A file the world does not have, and an offset inside a multi-byte character, lead nowhere.
+        #expect(try await service.previewTarget(path: "missing.typ", byteOffset: 0) == nil)
+        #expect(try await service.previewTarget(path: "main.typ", byteOffset: source.utf8.count - 3) == nil)
+        await service.shutdownAndWait()
+        #expect(try await service.previewTarget(path: "main.typ", byteOffset: titleByte) == nil, "a closed service answers nothing")
     }
 }

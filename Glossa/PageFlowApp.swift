@@ -759,6 +759,14 @@ struct GlossaApp: App {
 
         Divider()
 
+        // A Typst document: the cursor's place in the preview. ⌥⌘P is "Previous Page" in a book, which this tab never has.
+        let typstForPreview = focusedTabManager?.activeTypstContent
+        Button("Show in Preview") { typstForPreview?.showInPreview() }
+            .keyboardShortcut(typstForPreview == nil ? nil : ShortcutModel.current(for: "typstShowInPreview"))
+            .disabled(typstForPreview?.canShowInPreview != true)
+
+        Divider()
+
         // Content-routed: an EPUB turns a spread at a time in two-page layouts.
         // ⌘-arrows by default, which a text field being typed in keeps for itself.
         Button("Next Page") { pageCommand { $0.goToNextPage() } }

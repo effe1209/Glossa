@@ -55,6 +55,13 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        // Show in Preview: a hidden preview comes up; a place the preview does not have is said.
+        .onChange(of: content.previewRequests) { _, _ in
+            if !layout.showsPreview { tabManager.setTypstLayout(.split, for: tabID) }
+        }
+        .onChange(of: content.previewMisses) { _, _ in
+            tabManager.postTransientToast("This text has no place in the preview yet.")
+        }
         // A double click or ⌘-click on the preview: select where the text came from, and type there.
         .onChange(of: content.sourceJump) { _, jump in
             guard let range = jump.range else { return }
