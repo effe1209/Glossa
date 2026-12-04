@@ -62,6 +62,14 @@ extension TabManager {
         restoreProject(in: tab)
     }
 
+    /// Shows the file at `url`, when it lies in the project, in the project's tab (the main file is already open there).
+    func showFile(at url: URL, in project: TypstProject) {
+        guard let tab = project.tabID, let typst = sessions[tab]?.content.typst,
+              let path = project.relativePath(of: url), typst.showFile(path) else { return }
+        if !typstLayout(for: tab).showsSource { setTypstLayout(.split, for: tab) }
+        scheduleSessionSave()
+    }
+
     /// Whether the tab in front is a single saved Typst file that can become a project.
     var canPromoteActiveTypstFile: Bool {
         guard let id = activeTabID, let typst = sessions[id]?.content.typst else { return false }

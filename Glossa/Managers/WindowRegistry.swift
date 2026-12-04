@@ -400,7 +400,10 @@ final class WindowRegistry {
         let manager = TypstProjectManager.shared
         // Only a Typst file belongs to a project's tab: a PDF or a note that lies in the folder is its own document.
         guard let project = (url.glossaIsTypst ? manager.project(containing: url) : nil) ?? manager.project(folder: url) else { return false }
-        return activateProjectTab(project, bringsToFront: bringsToFront)
+        guard activateProjectTab(project, bringsToFront: bringsToFront) else { return false }
+        // A file of the project opens in the project's tab, in front of the others.
+        (project.owner as? TabManager)?.showFile(at: url, in: project)
+        return true
     }
 
     /// Brings forward the tab that shows `project`; whether it is shown in a window.
