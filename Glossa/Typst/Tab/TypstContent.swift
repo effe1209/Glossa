@@ -123,6 +123,9 @@ final class TypstContent {
     /// The access to the file (a security scope, when the open was scoped). Held for as long as the
     /// content lives, released by `cleanup()`.
     @ObservationIgnored private(set) var fileAccess: MarkdownFileAccess?
+    /// The access the reader gave to the document's folder, so that pictures can be copied next to it (see
+    /// `TypstImageInsertion`). Held for as long as the content lives, like `fileAccess`.
+    @ObservationIgnored var imageFolderAccess: MarkdownFileAccess?
 
     /// Set by the host after the user agreed to overwrite a file that had damaged UTF-8 bytes.
     @ObservationIgnored private var overwriteOfDamagedBytesConfirmed = false
@@ -184,6 +187,7 @@ final class TypstContent {
         recoverySession?.retire()
         compilation?.stop()
         fileAccess = nil
+        imageFolderAccess = nil
     }
 }
 

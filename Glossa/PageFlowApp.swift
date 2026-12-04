@@ -731,7 +731,11 @@ struct GlossaApp: App {
     private func insertButton(_ snippet: TypstSnippet, in typst: TypstContent?) -> some View {
         let canInsert = typst?.canInsertSnippet == true
         let shortcutID = ShortcutCatalog.insertID(snippet.id)
-        Button(snippet.title) { typst?.insertSnippet(snippet) }
+        // A picture is chosen in a panel first, and copied next to the document.
+        let picture: TypstImageInsertion.Kind? = snippet.id == "image" ? .image : snippet.id == "figure" ? .figure : nil
+        Button(picture == nil ? snippet.title : snippet.title + "…") {
+            if let picture { typst?.insertImage(picture) } else { typst?.insertSnippet(snippet) }
+        }
             .keyboardShortcut(canInsert && ShortcutCatalog.action(for: shortcutID) != nil ? ShortcutModel.current(for: shortcutID) : nil)
             .disabled(!canInsert)
     }

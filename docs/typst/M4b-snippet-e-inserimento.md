@@ -28,8 +28,9 @@ Inserire nel documento frammenti Typst pronti da compilare (tabelle, immagini, f
 - **T4b.7 (facoltativo) — Snippet personali** · `Typst/Services/TypstSnippetStore.swift` · file JSON nell'app, modifica da impostazioni · dopo l'uso reale di T4b.1–T4b.6
 
 ## Punti da verificare
-- **Sandbox**: nel file singolo l'accesso in scrittura alla cartella genitore non è garantito (§7). Se la copia in `assets/` non è consentita, l'app chiede di concedere la cartella (pannello cartella con scope di sicurezza, ricordato come per i progetti); se l'utente rifiuta, resta l'inserimento con il percorso assoluto scelto, con un avviso che il documento non è portabile. Da decidere in T4b.5.
-- **Documento mai salvato**: senza una cartella non c'è `assets/`. L'immagine si inserisce dopo aver chiesto di salvare, o con un avviso.
+- **Sandbox** (deciso e fatto in T4b.5): nel file singolo l'accesso in scrittura alla cartella genitore non è garantito (§7). Se la copia in `assets/` è negata, l'app chiede di concedere la cartella (pannello cartella "Allow Access", con la cartella del documento già indicata) e riprova una volta; l'accesso è tenuto finché la scheda è aperta. Se l'utente rifiuta, o sceglie una cartella che non contiene il documento, non si inserisce nulla e si spiega perché: Typst legge solo i file sotto la cartella del documento, quindi un percorso assoluto non servirebbe. **Limite**: il permesso non è ricordato tra una sessione e l'altra (arriverà con `TypstWorkspaceAccess`, T6.1).
+- **Documento mai salvato** (deciso e fatto in T4b.5): senza una cartella non c'è `assets/`. L'immagine non si inserisce e un avviso chiede di salvare prima il documento.
+- **Stesso file due volte**: un'immagine già in `assets/` è usata dov'è; la stessa immagine inserita due volte è un solo file (confronto del contenuto); un'immagine diversa con lo stesso nome prende un numero (`gatto 2.png`).
 - **Scorciatoie**: scegliere le scorciatoie dell'Inserisci senza collidere con `ShortcutCatalog`.
 
 ## Accettazione

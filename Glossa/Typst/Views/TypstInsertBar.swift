@@ -37,6 +37,15 @@ struct TypstInsertBar: View {
         onDone()
     }
 
+    /// A picture asks for a file first: the popover closes before the panel opens.
+    private func choose(_ snippet: TypstSnippet) {
+        switch snippet.id {
+        case "image": onDone(); content.insertImage(.image)
+        case "figure": onDone(); content.insertImage(.figure)
+        default: insert(snippet)
+        }
+    }
+
     // MARK: Table
 
     private var tableSection: some View {
@@ -113,8 +122,9 @@ struct TypstInsertBar: View {
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: DesignTokens.spacingSM), GridItem(.flexible())],
                          alignment: .leading, spacing: DesignTokens.spacingSM) {
             ForEach(items) { snippet in
-                Button { insert(snippet) } label: {
-                    Label(snippet.title, systemImage: Self.symbols[snippet.id] ?? "plus")
+                Button { choose(snippet) } label: {
+                    Label(snippet.id == "image" || snippet.id == "figure" ? snippet.title + "…" : snippet.title,
+                          systemImage: Self.symbols[snippet.id] ?? "plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
