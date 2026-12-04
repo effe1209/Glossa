@@ -406,7 +406,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var activeURL: URL?
         for (index, tab) in reopenable.tabs.enumerated() {
             guard let resolved = resolvedByPath[tab.path] else { continue }
-            tabManager.openDocument(url: resolved.url, isSecurityScoped: resolved.isSecurityScoped, bringsToFront: false)
+            if tab.isTypstProject {
+                tabManager.openFolder(resolved.url, isSecurityScoped: resolved.isSecurityScoped, bringsToFront: false)
+            } else {
+                tabManager.openDocument(url: resolved.url, isSecurityScoped: resolved.isSecurityScoped, bringsToFront: false)
+            }
             if index == reopenable.activeIndex { activeURL = resolved.url }
             // Its original bookmark, should the download fail.
             if tabManager.downloadingURLs.contains(resolved.url) { unavailable.append(tab) }

@@ -145,10 +145,12 @@ struct TypstTabView: View {
         }
         if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
         sourceFocusToken += 1
+        tabManager.scheduleSessionSave()
     }
 
     private func closeFile(_ path: String) {
         tabManager.closeProjectFile(path, in: content)
+        tabManager.scheduleSessionSave()
     }
 
     private var project: TypstProject? { TypstProjectManager.shared.project(owner: tabManager, tabID: tabID) }

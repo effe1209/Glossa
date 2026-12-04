@@ -427,6 +427,7 @@ final class TabManager {
 
     func setTypstLayout(_ value: TypstTabLayout, for tabID: UUID) {
         sessions[tabID]?.uiState.typstLayout = value
+        scheduleSessionSave()
     }
 
     func typstSourceFraction(for tabID: UUID) -> CGFloat {
@@ -439,10 +440,12 @@ final class TabManager {
 
     func setTypstExplorerWidth(_ value: CGFloat, for tabID: UUID) {
         sessions[tabID]?.uiState.typstExplorerWidth = min(420, max(140, value))
+        scheduleSessionSave()
     }
 
     func setTypstSourceFraction(_ value: CGFloat, for tabID: UUID) {
         sessions[tabID]?.uiState.typstSourceFraction = min(0.8, max(0.2, value))
+        scheduleSessionSave()
     }
 
     /// The active Markdown tab's split view (false for any other content).
@@ -617,6 +620,13 @@ final class TabManager {
     /// (works for a still-accessible user-selected file, matching RecentFilesManager)
     /// → else `nil` (non-sandboxed build), where the canonical path is the fallback.
     private func restoreTab(for tab: TabModel) -> RestoreTab? {
+        // A project comes back as the folder, not as its main file.
+        if let (project, _) = typstProject(in: tab.id) {
+            rememberProject(in: tab.id)
+            let path = project.folder.path
+            return RestoreTab(path: path, bookmark: project.access.bookmark ?? mintedRestoreBookmark(for: project.folder, path: path),
+                              kind: RestoreTab.typstProjectKind)
+        }
         guard let url = tab.documentURL ?? sessions[tab.id]?.pendingMarkdownOpen?.url else { return nil }
         let path = url.glossaCanonicalDocumentURL.path
         let bookmark = sessions[tab.id]?.restoreBookmark
@@ -653,6 +663,11 @@ final class TabManager {
 
         if let tabID = tabAwaitingPassword(for: canonicalURL) {
             return tabID
+        }
+
+        // A project folder is found by its tab.
+        if let project = TypstProjectManager.shared.project(folder: url), project.owner === self, let id = project.tabID {
+            return id
         }
 
         return tabs.first {
@@ -918,6 +933,7 @@ final class TabManager {
             content.persistReadingPosition()
         case .typst(let content):
             persistTypstViewState(of: content, layout: session.uiState.typstLayout)
+            if let id = sessions.first(where: { $0.value === session })?.key { rememberProject(in: id) }
         }
     }
 

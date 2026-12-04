@@ -52,6 +52,7 @@ extension TabManager {
             }
             // A project shows its files from the start; ⌥⌘S hides them.
             sessions[tab]?.uiState.showingOutline = true
+            restoreProject(in: tab)
             if bringsToFront { WindowRegistry.shared.bringToFront(for: self) }
         }
     }

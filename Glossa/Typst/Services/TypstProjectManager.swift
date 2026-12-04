@@ -151,6 +151,16 @@ final class TypstProjectManager {
         projects.first { $0.owner === owner && $0.tabID == tabID }
     }
 
+    // MARK: What the project remembers
+
+    /// What the store holds about the project, if anything.
+    func workspace(of project: TypstProject) -> TypstWorkspaceRecord? { store.record(for: project.folder) }
+
+    /// Changes what the store holds about the project.
+    func updateWorkspace(of project: TypstProject, _ change: (inout TypstWorkspaceRecord) -> Void) {
+        store.update(project.folder, change)
+    }
+
     // MARK: The main file
 
     /// The reader chose `path` (from the root) as the main file. False, and nothing changes, if it cannot be one.

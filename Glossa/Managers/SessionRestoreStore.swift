@@ -44,6 +44,11 @@ struct RestoreTab: Codable, Equatable {
     /// Markdown and EPUB, whose type is read from the extension: absent means the
     /// behavior before this field existed, and an old session decodes unchanged.
     var kind: String?
+
+    /// A Typst project: `path` is its folder, and reopening it restores its files.
+    static let typstProjectKind = "typstProject"
+
+    var isTypstProject: Bool { kind == Self.typstProjectKind }
 }
 
 /// One window's restorable session: the ordered file-backed tabs plus which of
