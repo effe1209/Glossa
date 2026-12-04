@@ -173,6 +173,15 @@ final class TypstSourceTextView: NSTextView {
                                              placeholders: absolute)
     }
 
+    /// Inserts a catalog snippet at the selection: on the line's indentation, a block on lines of its own, the
+    /// selected text in the snippet's slot for it. One undo step; Tab then walks the placeholders left.
+    func insertSnippet(_ snippet: TypstSnippet) {
+        guard isEditable else { return }
+        let plan = TypstSnippetInsertion.plan(for: snippet, in: string as NSString, selection: selectedRange())
+        insertSnippet(text: plan.text, placeholders: plan.placeholders, replacing: plan.range)
+        window?.makeFirstResponder(self)
+    }
+
     /// Ends the walk through the placeholders; the text stays as it is.
     func endSnippet() { snippetSession = nil }
 

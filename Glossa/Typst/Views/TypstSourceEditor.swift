@@ -33,6 +33,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     let underlines = TypstDiagnosticUnderlines()
     /// Find's backend for this tab, when the tab has one. Set before the view is made.
     var find: TypstFindDriver?
+    /// Where menus insert snippets; this editor fills it while it is on screen. Set before the view is made.
+    var snippetPort: TypstSnippetPort?
     /// What offers completions while typing, when the tab has one. Set before the view is made.
     var completionProvider: TypstCompletionProvider?
     private var lastFocusToken = 0
@@ -104,6 +106,9 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             if let completionProvider { source.completion = TypstCompletionCoordinator(textView: source, provider: completionProvider) }
         }
         find?.attach(self)
+        if let source = textView as? TypstSourceTextView {
+            snippetPort?.insert = { [weak source] snippet in source?.insertSnippet(snippet) }
+        }
         return scrollView
     }
 
@@ -259,17 +264,21 @@ struct TypstSourceEditor: NSViewRepresentable {
     var focusToken = 0
     /// Offers completions while typing; nil leaves the editor without them.
     var completions: TypstCompletionProvider?
+    /// Where menus insert snippets; the editor fills it while it is on screen.
+    var snippetPort: TypstSnippetPort?
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
     func makeNSView(context: Context) -> NSScrollView {
         context.coordinator.find = find
         context.coordinator.completionProvider = completions
+        context.coordinator.snippetPort = snippetPort
         return context.coordinator.makeScrollView()
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TypstSourceEditorController) {
         coordinator.find?.detach(coordinator)
+        coordinator.snippetPort?.insert = nil
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {

@@ -202,6 +202,23 @@ enum ShortcutCatalog {
 
         // Typst: ⌘B is Bold in a note, so the two never meet.
         ShortcutAction(id: "typstCompile", title: "Compile", category: .typst, defaultShortcut: ShortcutModel(key: "b"), scope: .typst),
+        // Insert menu. The keys are the ones a note uses for the same thing (headings ⌥⌘1–3, lists ⇧⌘8 and ⇧⌘7,
+        // table ⌥⌘T, link ⌘K, formulas ⌘E and ⇧⌘E): the scopes do not meet, so they never collide.
+        insert("heading1", "Insert Heading 1", ShortcutModel(key: "1", option: true)),
+        insert("heading2", "Insert Heading 2", ShortcutModel(key: "2", option: true)),
+        insert("heading3", "Insert Heading 3", ShortcutModel(key: "3", option: true)),
+        insert("bullets", "Insert Bulleted List", ShortcutModel(key: "8", shift: true)),
+        insert("numbered", "Insert Numbered List", ShortcutModel(key: "7", shift: true)),
+        insert("table", "Insert Table", ShortcutModel(key: "t", option: true)),
+        insert("codeBlock", "Insert Code Block", ShortcutModel(key: "c", option: true)),
+        insert("link", "Insert Link", ShortcutModel(key: "k")),
+        insert("equation", "Insert Equation", ShortcutModel(key: "e")),
+        insert("equationBlock", "Insert Equation Block", ShortcutModel(key: "e", shift: true)),
+        insert("image", "Insert Image", ShortcutModel(key: "i", option: true)),
+        insert("figure", "Insert Figure", ShortcutModel(key: "i", shift: true, option: true)),
+        insert("footnote", "Insert Footnote", .none),
+        insert("reference", "Insert Reference", .none),
+        insert("pageBreak", "Insert Page Break", .none),
 
         // Tabs
         ShortcutAction(id: "searchTabs", title: "Search Tabs", category: .tabs, defaultShortcut: ShortcutModel(key: "a", shift: true)),
@@ -225,6 +242,14 @@ enum ShortcutCatalog {
         ShortcutAction(id: "format.\(name)", title: title, category: .format, defaultShortcut: shortcut,
                        scope: .markdown, editorCommand: command)
     }
+
+    /// An Insert (Typst) row: `typstInsert.‹snippet›`, bound in the Insert menu.
+    private static func insert(_ snippetID: String, _ title: String, _ shortcut: ShortcutModel) -> ShortcutAction {
+        ShortcutAction(id: insertID(snippetID), title: title, category: .typst, defaultShortcut: shortcut, scope: .typst)
+    }
+
+    /// The shortcut id of the Insert menu item for the snippet `snippetID`.
+    static func insertID(_ snippetID: String) -> String { "typstInsert.\(snippetID)" }
 
     static func selectTabID(_ number: Int) -> String { "selectTab\(number)" }
 

@@ -114,7 +114,8 @@ struct TypstTabView: View {
                             underlines: content.underlineSet,
                             find: content.find,
                             focusToken: sourceFocusToken,
-                            completions: content.completionProvider
+                            completions: content.completionProvider,
+                            snippetPort: content.snippets
                         )
                         .id(ObjectIdentifier(content))
                         .frame(width: sourceWidth)

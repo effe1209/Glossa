@@ -24,6 +24,15 @@ struct TypstSnippet: Equatable, Identifiable {
     let trigger: String
     /// The snippet with its placeholders, before they are written out.
     let template: String
+    /// Whether it stands on lines of its own (a heading, a table) or sits in the running text (a link, a formula).
+    var placement: Placement = .inline
+    /// The placeholder that takes the text selected when it is inserted (a heading's title, a link's text);
+    /// nil for a snippet that does not wrap a selection.
+    var selectionPlaceholder: Int?
+
+    enum Placement: Equatable {
+        case inline, block
+    }
 
     /// The text to insert and where its placeholders are (UTF-16 units, in order).
     var expanded: (text: String, placeholders: [NSRange]) { TypstCompletionModel.expandAll(template) }
@@ -51,7 +60,7 @@ enum TypstSnippets {
         for _ in 1...rows { lines.append(line { _ in "${}" }) }
         lines.append(")")
         return TypstSnippet(id: "table", title: "Table", detail: "A table of \(rows) × \(columns)\(header ? " with a header row" : "").",
-                            category: .content, trigger: "tab", template: lines.joined(separator: "\n"))
+                            category: .content, trigger: "tab", template: lines.joined(separator: "\n"), placement: .block)
     }
 
     /// A heading of `level` (1 is the largest).
@@ -59,7 +68,8 @@ enum TypstSnippets {
         let level = clamp(level, to: headingLevels)
         return TypstSnippet(id: "heading\(level)", title: "Heading \(level)", detail: "A level \(level) heading.",
                             category: .structure, trigger: "h\(level)",
-                            template: String(repeating: "=", count: level) + " ${Title}")
+                            template: String(repeating: "=", count: level) + " ${Title}",
+                            placement: .block, selectionPlaceholder: 0)
     }
 
     /// A picture at `path` (relative to the file), or at the default place.
@@ -73,30 +83,36 @@ enum TypstSnippets {
     static func figure(path: String? = nil) -> TypstSnippet {
         TypstSnippet(id: "figure", title: "Figure", detail: "A picture with a caption and a label to refer to it.",
                      category: .content, trigger: "fig",
-                     template: "#figure(\n  image(\"\(quoted(path))\", width: ${80%}),\n  caption: [${Caption}],\n) <${fig-label}>")
+                     template: "#figure(\n  image(\"\(quoted(path))\", width: ${80%}),\n  caption: [${Caption}],\n) <${fig-label}>",
+                     placement: .block)
     }
 
     // MARK: Fixed
 
     static let fixed: [TypstSnippet] = [
         TypstSnippet(id: "bullets", title: "Bulleted list", detail: "A list with a bullet for each item.",
-                     category: .structure, trigger: "ul", template: "- ${Item}\n- ${Item}\n- ${Item}"),
+                     category: .structure, trigger: "ul", template: "- ${Item}\n- ${Item}\n- ${Item}",
+                     placement: .block, selectionPlaceholder: 0),
         TypstSnippet(id: "numbered", title: "Numbered list", detail: "A list numbered automatically.",
-                     category: .structure, trigger: "ol", template: "+ ${Item}\n+ ${Item}\n+ ${Item}"),
+                     category: .structure, trigger: "ol", template: "+ ${Item}\n+ ${Item}\n+ ${Item}",
+                     placement: .block, selectionPlaceholder: 0),
         TypstSnippet(id: "equation", title: "Equation", detail: "A formula in the line of text.",
-                     category: .math, trigger: "eq", template: "$${x}$"),
+                     category: .math, trigger: "eq", template: "$${x}$", selectionPlaceholder: 0),
         TypstSnippet(id: "equationBlock", title: "Equation block", detail: "A formula on its own line.",
-                     category: .math, trigger: "eqb", template: "$ ${x} $"),
+                     category: .math, trigger: "eqb", template: "$ ${x} $",
+                     placement: .block, selectionPlaceholder: 0),
         TypstSnippet(id: "codeBlock", title: "Code block", detail: "Raw text in a monospaced block, with its language.",
-                     category: .code, trigger: "code", template: "```${text}\n${code}\n```"),
+                     category: .code, trigger: "code", template: "```${text}\n${code}\n```",
+                     placement: .block, selectionPlaceholder: 1),
         TypstSnippet(id: "link", title: "Link", detail: "A link to a web address.",
-                     category: .content, trigger: "link", template: "#link(\"${https://example.com}\")[${text}]"),
+                     category: .content, trigger: "link", template: "#link(\"${https://example.com}\")[${text}]",
+                     selectionPlaceholder: 1),
         TypstSnippet(id: "footnote", title: "Footnote", detail: "A note at the foot of the page.",
-                     category: .content, trigger: "fn", template: "#footnote[${Note}]"),
+                     category: .content, trigger: "fn", template: "#footnote[${Note}]", selectionPlaceholder: 0),
         TypstSnippet(id: "reference", title: "Reference", detail: "A reference to a label of the document.",
                      category: .content, trigger: "ref", template: "@${label}"),
         TypstSnippet(id: "pageBreak", title: "Page break", detail: "Starts a new page.",
-                     category: .structure, trigger: "pb", template: "#pagebreak()"),
+                     category: .structure, trigger: "pb", template: "#pagebreak()", placement: .block),
     ]
 
     /// Every snippet with its usual shape (a 3 × 2 table, a level 1–3 heading), in the order a menu shows them.

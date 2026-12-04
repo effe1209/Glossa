@@ -1,0 +1,204 @@
+import AppKit
+import XCTest
+@testable import TypstEditor
+
+private func r(_ l: Int, _ n: Int) -> NSRange { NSRange(location: l, length: n) }
+
+/// T4b.3: where and how a snippet goes into the text, as a plan.
+final class TypstSnippetInsertionPlanTests: XCTestCase {
+    /// `|` marks the caret; `[` and `]` a selection. Returns the text after the plan is applied and the placeholders in it.
+    private func apply(_ snippet: TypstSnippet, to fixture: String) -> (text: String, placeholders: [NSRange]) {
+        var text = fixture
+        var selection = NSRange()
+        if let open = fixture.range(of: "["), let close = fixture.range(of: "]") {
+            let before = String(fixture[..<open.lowerBound])
+            let selected = String(fixture[open.upperBound..<close.lowerBound])
+            text = before + selected + String(fixture[close.upperBound...])
+            selection = r((before as NSString).length, (selected as NSString).length)
+        } else {
+            let parts = fixture.components(separatedBy: "|")
+            text = parts[0] + parts[1]
+            selection = r((parts[0] as NSString).length, 0)
+        }
+        let plan = TypstSnippetInsertion.plan(for: snippet, in: text as NSString, selection: selection)
+        let result = (text as NSString).replacingCharacters(in: plan.range, with: plan.text)
+        return (result, plan.placeholders.map { r($0.location + plan.range.location, $0.length) })
+    }
+
+    private func slices(_ text: String, _ ranges: [NSRange]) -> [String] { ranges.map { (text as NSString).substring(with: $0) } }
+
+    func testAnInlineSnippetGoesAtTheCaret() {
+        let (text, ph) = apply(TypstSnippets.fixed.first { $0.id == "footnote" }!, to: "See this|.")
+        XCTAssertEqual(text, "See this#footnote[Note].")
+        XCTAssertEqual(slices(text, ph), ["Note"])
+    }
+
+    func testABlockStartsOnItsOwnLineWhenThereIsTextBefore() {
+        let (text, ph) = apply(TypstSnippets.heading(level: 2), to: "Intro|")
+        XCTAssertEqual(text, "Intro\n== Title")
+        XCTAssertEqual(slices(text, ph), ["Title"])
+    }
+
+    func testABlockOnAnEmptyLineAddsNoLineBreaks() {
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "text\n|\nmore").text, "text\n= Title\nmore")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|").text, "= Title")
+    }
+
+    func testABlockWithTextAfterTheCaretEndsItsLine() {
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|rest").text, "= Title\nrest")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "ab|cd").text, "ab\n= Title\ncd")
+    }
+
+    func testLinesAfterTheFirstKeepTheIndentation() {
+        let (text, ph) = apply(TypstSnippets.table(rows: 1, columns: 2, header: false), to: "  |")
+        XCTAssertEqual(text, "  #table(\n    columns: 2,\n    [], [],\n  )")
+        XCTAssertEqual(ph.count, 2)
+        XCTAssertEqual(slices(text, ph), ["", ""])
+        XCTAssertEqual(ph[0].location, (text as NSString).range(of: "[], []").location + 1, "inside the first cell, past the indent")
+    }
+
+    func testPlaceholdersStayRightAfterIndentationAndALeadingBreak() {
+        let (text, ph) = apply(TypstSnippets.figure(path: "a.png"), to: "\tword|")
+        XCTAssertTrue(text.hasPrefix("\tword\n\t#figure(\n\t  image(\"a.png\""), text)
+        XCTAssertEqual(slices(text, ph), ["80%", "Caption", "fig-label"])
+    }
+
+    func testTheSelectionGoesIntoItsSlot() {
+        let (heading, hph) = apply(TypstSnippets.heading(level: 1), to: "[Intro]")
+        XCTAssertEqual(heading, "= Intro")
+        XCTAssertTrue(hph.isEmpty, "nothing left to fill in")
+        let (link, lph) = apply(TypstSnippets.fixed.first { $0.id == "link" }!, to: "see [this page] now")
+        XCTAssertEqual(link, "see #link(\"https://example.com\")[this page] now")
+        XCTAssertEqual(slices(link, lph), ["https://example.com"], "the web address is what is left to fill")
+        let (code, cph) = apply(TypstSnippets.fixed.first { $0.id == "codeBlock" }!, to: "[let x = 1]")
+        XCTAssertEqual(code, "```text\nlet x = 1\n```")
+        XCTAssertEqual(slices(code, cph), ["text"], "the language")
+    }
+
+    func testTheSelectionInTheFirstItemLeavesTheOtherPlaceholders() {
+        let (text, ph) = apply(TypstSnippets.fixed.first { $0.id == "bullets" }!, to: "[Alpha]")
+        XCTAssertEqual(text, "- Alpha\n- Item\n- Item")
+        XCTAssertEqual(slices(text, ph), ["Item", "Item"])
+    }
+
+    func testAPlaceholderWithALineBreakInsideTakesTheIndentToo() {
+        let custom = TypstSnippet(id: "custom", title: "Custom", detail: "A test snippet.", category: .code, trigger: "cu",
+                                  template: "(${one\ntwo})")
+        let (text, ph) = apply(custom, to: "  |")
+        XCTAssertEqual(text, "  (one\n  two)")
+        XCTAssertEqual(slices(text, ph), ["one\n  two"])
+    }
+
+    func testAPageBreakStandsOnItsOwnLine() {
+        XCTAssertEqual(apply(TypstSnippets.fixed.first { $0.id == "pageBreak" }!, to: "end|").text, "end\n#pagebreak()")
+    }
+
+    func testAMultiLineSelectionIsKeptAndIndented() {
+        let (text, _) = apply(TypstSnippets.fixed.first { $0.id == "codeBlock" }!, to: "  [a\nb]")
+        XCTAssertEqual(text, "  ```text\n  a\nb\n  ```", "only the snippet's own lines take the indent; the selection stays as it was")
+    }
+
+    func testASnippetWithoutASlotIsInsertedAfterTheSelectionAndKeepsIt() {
+        let (text, ph) = apply(TypstSnippets.table(rows: 1, columns: 1, header: false), to: "[keep me]")
+        XCTAssertTrue(text.hasPrefix("keep me\n#table("), text)
+        XCTAssertEqual(ph.count, 1)
+        let (ref, _) = apply(TypstSnippets.fixed.first { $0.id == "reference" }!, to: "see [this]")
+        XCTAssertEqual(ref, "see this@label")
+    }
+
+    func testAnEmptySelectionAtTheStartOfALineWithTextAfterIt() {
+        XCTAssertEqual(apply(TypstSnippets.fixed.first { $0.id == "equation" }!, to: "|x").text, "$x$x", "an inline snippet is not forced onto its own line")
+    }
+
+    func testOffsetsAreUTF16AfterEmoji() {
+        let (text, ph) = apply(TypstSnippets.heading(level: 1), to: "😀 hi|")
+        XCTAssertEqual(text, "😀 hi\n= Title")
+        XCTAssertEqual(slices(text, ph), ["Title"])
+        let (wrapped, wph) = apply(TypstSnippets.fixed.first { $0.id == "link" }!, to: "[😀]")
+        XCTAssertEqual(wrapped, "#link(\"https://example.com\")[😀]")
+        XCTAssertEqual(slices(wrapped, wph), ["https://example.com"])
+    }
+
+    func testTheWindowsStyleLineEndsOfTheDocumentAreNotAProblem() {
+        // The buffer keeps `\n`; a stray `\r` in the line before is plain text for the indentation rule.
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "a\n|").text, "a\n= Title")
+    }
+}
+
+/// In the real text view and through the port.
+@MainActor
+final class TypstSnippetCommandTests: XCTestCase {
+    private func rig(_ text: String, caret: Int? = nil) -> (TypstBuffer, TypstSourceEditorController, NSWindow) {
+        let buffer = TypstBuffer(text: text, fidelity: .utf8LF)
+        let controller = TypstSourceEditorController(buffer: buffer)
+        let scrollView = controller.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scrollView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        controller.highlighter.quickDelay = .seconds(100); controller.highlighter.fullDelay = .seconds(100)
+        controller.update(scrollView, text: text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
+        window.makeFirstResponder(controller.textView)
+        controller.textView!.setSelectedRange(NSRange(location: caret ?? (text as NSString).length, length: 0))
+        return (buffer, controller, window)
+    }
+
+    func testInsertingASnippetSelectsItsFirstPlaceholderInOneUndoStep() {
+        let (buffer, controller, window) = rig("intro", caret: 5)
+        _ = window
+        let view = controller.textView as! TypstSourceTextView
+        view.insertSnippet(TypstSnippets.heading(level: 2))
+        XCTAssertEqual(view.string, "intro\n== Title")
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Title")
+        XCTAssertEqual(buffer.text, view.string)
+        buffer.undo.manager.undo()
+        XCTAssertEqual(view.string, "intro", "a leading line break and the snippet are one step")
+    }
+
+    func testTheSelectedTextBecomesTheTitle() {
+        let (_, controller, window) = rig("Intro", caret: 0)
+        _ = window
+        let view = controller.textView as! TypstSourceTextView
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        view.insertSnippet(TypstSnippets.heading(level: 1))
+        XCTAssertEqual(view.string, "= Intro")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 7, length: 0), "no placeholder left: the caret goes after it")
+    }
+
+    func testTabWalksTheTableCellsAfterAMenuInsertion() {
+        let (_, controller, window) = rig("")
+        _ = window
+        let view = controller.textView as! TypstSourceTextView
+        view.insertSnippet(TypstSnippets.table(rows: 1, columns: 2))
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Header 1")
+        view.insertTab(nil)
+        XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Header 2")
+    }
+
+    func testAReadOnlyViewTakesNothing() {
+        let (_, controller, window) = rig("a")
+        _ = window
+        let view = controller.textView as! TypstSourceTextView
+        view.isEditable = false
+        view.insertSnippet(TypstSnippets.heading(level: 1))
+        XCTAssertEqual(view.string, "a")
+    }
+
+    func testThePortReachesTheEditorWhileItIsOnScreen() {
+        let port = TypstSnippetPort()
+        XCTAssertFalse(port.isAvailable)
+        XCTAssertFalse(port.send(TypstSnippets.heading(level: 1)), "nothing on screen: nothing inserted")
+        let buffer = TypstBuffer(text: "x", fidelity: .utf8LF)
+        let controller = TypstSourceEditorController(buffer: buffer)
+        controller.snippetPort = port
+        let scrollView = controller.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scrollView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        controller.textView?.setSelectedRange(NSRange(location: 1, length: 0))
+        XCTAssertTrue(port.isAvailable)
+        XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
+        XCTAssertEqual(controller.textView?.string, "x\n= Title")
+        port.insert = nil
+        XCTAssertFalse(port.isAvailable)
+    }
+}

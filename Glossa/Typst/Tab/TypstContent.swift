@@ -33,6 +33,11 @@ final class TypstContent {
     let diagnostics: TypstDiagnosticsStore
     /// Find and Replace over the source, behind the shared Find bar.
     let find: TypstFindDriver
+    /// Where menus and bars insert snippets: the source editor fills it while it is on screen.
+    let snippets = TypstSnippetPort()
+    /// Whether a snippet can be inserted now: the source editor must be showing.
+    var canInsertSnippet: Bool { snippets.isAvailable }
+    func insertSnippet(_ snippet: TypstSnippet) { snippets.send(snippet) }
 
     /// Whether a compilation is running.
     var isCompiling = false

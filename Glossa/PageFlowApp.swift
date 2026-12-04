@@ -119,6 +119,7 @@ struct GlossaApp: App {
             CommandGroup(replacing: .undoRedo) { editUndoMenuContent }
             CommandGroup(after: .pasteboard) { editFindMenuContent }
             CommandMenu("Format") { formatMenuContent }
+            CommandMenu("Insert") { insertMenuContent }
             // Into the system View menu (in place of Show/Hide Toolbar, which the
             // hidden-title-bar window never shows), so there is one View menu;
             // AppKit adds Enter Full Screen to it.
@@ -693,6 +694,46 @@ struct GlossaApp: App {
             set: { focusedTabManager?.isAlwaysOnTop = $0 }
         ))
         .disabled(focusedTabManager == nil)
+    }
+
+    // MARK: - Insert Menu (Typst)
+
+    /// Insert ▸ …: Typst snippets at the caret of the source. Every item waits for a Typst tab whose source is showing.
+    @ViewBuilder
+    private var insertMenuContent: some View {
+        let typst = focusedTabManager?.activeTypstContent
+        Menu("Heading") {
+            ForEach(Array(TypstSnippets.headingLevels), id: \.self) { level in
+                insertButton(TypstSnippets.heading(level: level), in: typst)
+            }
+        }
+        .disabled(typst?.canInsertSnippet != true)
+        Divider()
+        insertButton(TypstSnippets.table(rows: 2, columns: 3), in: typst)
+        Menu("Table Size") {
+            ForEach([(2, 2), (3, 2), (3, 3), (4, 3), (5, 4), (6, 5)], id: \.0) { size in
+                let (columns, rows) = size
+                Button("\(columns) × \(rows)") { typst?.insertSnippet(TypstSnippets.table(rows: rows, columns: columns)) }
+            }
+        }
+        .disabled(typst?.canInsertSnippet != true)
+        insertButton(TypstSnippets.image(), in: typst)
+        insertButton(TypstSnippets.figure(), in: typst)
+        Divider()
+        ForEach(TypstSnippets.fixed.filter { ["bullets", "numbered", "codeBlock"].contains($0.id) }) { insertButton($0, in: typst) }
+        Divider()
+        ForEach(TypstSnippets.fixed.filter { ["equation", "equationBlock"].contains($0.id) }) { insertButton($0, in: typst) }
+        Divider()
+        ForEach(TypstSnippets.fixed.filter { ["link", "footnote", "reference", "pageBreak"].contains($0.id) }) { insertButton($0, in: typst) }
+    }
+
+    @ViewBuilder
+    private func insertButton(_ snippet: TypstSnippet, in typst: TypstContent?) -> some View {
+        let canInsert = typst?.canInsertSnippet == true
+        let shortcutID = ShortcutCatalog.insertID(snippet.id)
+        Button(snippet.title) { typst?.insertSnippet(snippet) }
+            .keyboardShortcut(canInsert && ShortcutCatalog.action(for: shortcutID) != nil ? ShortcutModel.current(for: shortcutID) : nil)
+            .disabled(!canInsert)
     }
 
     // MARK: - Go Menu
