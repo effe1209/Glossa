@@ -433,6 +433,14 @@ final class TabManager {
         sessions[tabID]?.uiState.typstSourceFraction ?? 0.5
     }
 
+    func typstExplorerWidth(for tabID: UUID) -> CGFloat {
+        sessions[tabID]?.uiState.typstExplorerWidth ?? 220
+    }
+
+    func setTypstExplorerWidth(_ value: CGFloat, for tabID: UUID) {
+        sessions[tabID]?.uiState.typstExplorerWidth = min(420, max(140, value))
+    }
+
     func setTypstSourceFraction(_ value: CGFloat, for tabID: UUID) {
         sessions[tabID]?.uiState.typstSourceFraction = min(0.8, max(0.2, value))
     }

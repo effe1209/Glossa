@@ -22,6 +22,8 @@ struct TabUIState: Sendable {
     /// The share of a Typst tab's width the source takes, the preview getting the rest.
     var typstSourceFraction: CGFloat = 0.5
     var typstLayout = TypstTabLayout.split
+    /// The width of a Typst project's file column.
+    var typstExplorerWidth: CGFloat = 220
     /// What a PDF's or a book's sidebar shows: the view of it unmounts while
     /// the tab is hidden, so the mode lives with the tab.
     var pdfSidebarMode = SidebarMode.outline

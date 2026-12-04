@@ -41,6 +41,8 @@ struct TypstTabView: View {
     @State private var sourceFocusToken = 0
     /// Where Go to Line asked the source to land.
     @State private var reveal = SourceLineReveal(line: 0, token: 0)
+    /// The file column of a project tab; nil for a single file.
+    @State private var explorer: TypstExplorerModel?
 
     private var fraction: CGFloat { tabManager.typstSourceFraction(for: tabID) }
 
@@ -56,6 +58,9 @@ struct TypstTabView: View {
             }
         }
         .task { content.beginCompiling() }
+        .task { openExplorerIfProject() }
+        // Until the folder is watched, a compilation is when the tree is read again.
+        .onChange(of: content.diagnostics.generation) { _, _ in explorer?.reload() }
         // Export on save: the first PDF written, and a PDF that could not be updated.
         .onChange(of: content.autoExportNotice) { _, notice in
             if let message = notice.message { tabManager.postTransientToast(message, duration: 3) }
@@ -112,11 +117,26 @@ struct TypstTabView: View {
         )
     }
 
+    // MARK: Project files
+
+    private var project: TypstProject? { TypstProjectManager.shared.project(owner: tabManager, tabID: tabID) }
+
+    private func openExplorerIfProject() {
+        guard explorer == nil, let project else { return }
+        explorer = TypstExplorerModel(root: project.folder)
+    }
+
+    /// The file column is there for a project, when ⌥⌘S has not hidden it.
+    private var explorerWidth: CGFloat {
+        explorer != nil && tabManager.showingOutline(for: tabID) ? tabManager.typstExplorerWidth(for: tabID) : 0
+    }
+
     private var layout: TypstTabLayout { tabManager.typstLayout(for: tabID) }
 
     private var panes: some View {
         GeometryReader { proxy in
-            let total = proxy.size.width
+            let explorerWidth = explorerWidth
+            let total = max(1, proxy.size.width - explorerWidth)
             let sourceWidth: CGFloat = switch layout {
             case .sourceOnly: total
             case .split: (total * fraction).rounded()
@@ -125,6 +145,13 @@ struct TypstTabView: View {
             ZStack(alignment: .leading) {
                 Color(nsColor: .textBackgroundColor).ignoresSafeArea()
                 HStack(spacing: 0) {
+                    if let explorer, explorerWidth > 0 {
+                        TypstExplorerView(model: explorer, projectName: project?.folder.lastPathComponent ?? "",
+                                          mainFile: { if case .resolved(let path, _)? = project?.mainFile { return path } else { return nil } }(),
+                                          badges: TypstExplorerView.badges(from: content.diagnostics), topInset: topInset)
+                            .frame(width: explorerWidth)
+                        Divider()
+                    }
                     if layout.showsSource {
                         // Tied to the content, so a different document gets a fresh editor.
                         TypstSourceEditor(
@@ -160,7 +187,18 @@ struct TypstTabView: View {
                         onReset: { tabManager.setTypstSourceFraction(0.5, for: tabID) }
                     )
                     .frame(width: SplitDividerHandle.hitWidth)
-                    .offset(x: sourceWidth - SplitDividerHandle.hitWidth / 2)
+                    .offset(x: explorerWidth + sourceWidth - SplitDividerHandle.hitWidth / 2)
+                    .padding(.top, topInset)
+                }
+                if explorerWidth > 0 {
+                    SplitDividerHandle(
+                        totalWidth: proxy.size.width,
+                        fraction: explorerWidth / max(1, proxy.size.width),
+                        onChange: { tabManager.setTypstExplorerWidth($0 * proxy.size.width, for: tabID) },
+                        onReset: { tabManager.setTypstExplorerWidth(TypstExplorerView.defaultWidth, for: tabID) }
+                    )
+                    .frame(width: SplitDividerHandle.hitWidth)
+                    .offset(x: explorerWidth - SplitDividerHandle.hitWidth / 2)
                     .padding(.top, topInset)
                 }
             }

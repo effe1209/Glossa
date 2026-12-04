@@ -47,6 +47,8 @@ extension TabManager {
                 guard let manager, let project else { return }
                 manager.close(project)
             }
+            // A project shows its files from the start; ⌥⌘S hides them.
+            sessions[tab]?.uiState.showingOutline = true
             if bringsToFront { WindowRegistry.shared.bringToFront(for: self) }
         }
     }

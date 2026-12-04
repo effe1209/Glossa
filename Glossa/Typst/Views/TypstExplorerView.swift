@@ -1,0 +1,186 @@
+//
+//  TypstExplorerView.swift
+//  Glossa
+//
+//  The folder of a Typst project as a tree, in a column beside the source (not over it). Folders open as the reader
+//  asks (`TypstFileTree` reads one folder at a time); the main file has a star; a file with errors or warnings has a
+//  badge, and a closed folder shows the sum of what it holds. For now it only shows: opening a file from it comes with
+//  the project's several buffers.
+//
+
+import Observation
+import SwiftUI
+import TypstCore
+
+/// The open folders and what each holds, for one project.
+@MainActor
+@Observable
+final class TypstExplorerModel {
+    let root: URL
+    private(set) var expanded: Set<String> = []
+    private var loaded: [String: [TypstFileNode]] = [:]
+
+    init(root: URL) {
+        self.root = root
+        loaded[""] = TypstFileTree.children(of: "", in: root)
+    }
+
+    func children(of path: String) -> [TypstFileNode] { loaded[path] ?? [] }
+
+    func isExpanded(_ path: String) -> Bool { expanded.contains(path) }
+
+    func toggle(_ node: TypstFileNode) {
+        guard node.isExpandable else { return }
+        if expanded.remove(node.path) == nil {
+            expanded.insert(node.path)
+            loaded[node.path] = TypstFileTree.children(of: node.path, in: root)
+        }
+    }
+
+    /// Reads the open folders again (files were added, renamed or removed). A folder that is gone closes.
+    func reload() {
+        loaded[""] = TypstFileTree.children(of: "", in: root)
+        for path in expanded {
+            let found = TypstFileTree.children(of: path, in: root)
+            loaded[path] = found
+            if found.isEmpty, !FileManager.default.fileExists(atPath: path.split(separator: "/").reduce(root) { $0.appendingPathComponent(String($1)) }.path) {
+                expanded.remove(path)
+                loaded[path] = nil
+            }
+        }
+    }
+
+    /// The rows to draw, in order, with how deep each is.
+    var rows: [(node: TypstFileNode, depth: Int)] {
+        var result: [(TypstFileNode, Int)] = []
+        func add(_ path: String, depth: Int) {
+            for node in children(of: path) {
+                result.append((node, depth))
+                if node.isExpandable, expanded.contains(node.path) { add(node.path, depth: depth + 1) }
+            }
+        }
+        add("", depth: 0)
+        return result
+    }
+}
+
+struct TypstExplorerView: View {
+    static let minimumWidth: CGFloat = 140
+    static let maximumWidth: CGFloat = 420
+    static let defaultWidth: CGFloat = 220
+
+    let model: TypstExplorerModel
+    let projectName: String
+    /// The main file, from the root.
+    let mainFile: String?
+    /// Errors and warnings per file, from the last compilation.
+    let badges: [String: TypstFileTree.Badge]
+    let topInset: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.spacingXS) {
+            GlassSidebarTitle(text: projectName)
+                .padding(.leading, DesignTokens.spacingMD)
+                .padding(.trailing, DesignTokens.spacingSM)
+                .padding(.top, topInset + DesignTokens.spacingSM)
+            GlassSidebarList {
+                let rows = model.rows
+                if rows.isEmpty {
+                    GlassSidebarEmptyState(text: "This folder is empty")
+                }
+                ForEach(rows, id: \.node.id) { row in
+                    TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
+                                     isMain: row.node.path == mainFile, badge: badges[row.node.path]) {
+                        model.toggle(row.node)
+                    }
+                }
+            }
+        }
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Project files")
+    }
+}
+
+private struct TypstExplorerRow: View {
+    let node: TypstFileNode
+    let depth: Int
+    let isExpanded: Bool
+    let isMain: Bool
+    let badge: TypstFileTree.Badge?
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: node.isExpandable ? (isExpanded ? "chevron.down" : "chevron.right") : "")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 10)
+            Image(systemName: Self.symbol(for: node))
+                .foregroundStyle(node.link == .outside || node.link == .broken ? .tertiary : .secondary)
+                .frame(width: 16)
+            Text(node.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(node.link == .outside || node.link == .broken ? .secondary : .primary)
+            if isMain {
+                Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(.yellow)
+                    .accessibilityLabel("Main file")
+            }
+            Spacer(minLength: 2)
+            if let badge, !badge.isEmpty {
+                Text(badge.errors > 0 ? "\(badge.errors)" : "\(badge.warnings)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .background(Capsule().fill(badge.errors > 0 ? Color.red : Color.orange))
+                    .accessibilityLabel(badge.errors > 0 ? "\(badge.errors) errors" : "\(badge.warnings) warnings")
+            }
+        }
+        .font(.callout)
+        .padding(.leading, CGFloat(depth) * 12)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggle)
+        .help(Self.tooltip(for: node))
+    }
+
+    static func symbol(for node: TypstFileNode) -> String {
+        if node.link == .broken { return "questionmark.square.dashed" }
+        switch node.kind {
+        case .folder: return "folder"
+        case .typst: return "doc.text"
+        case .image: return "photo"
+        case .bibliography: return "books.vertical"
+        case .data: return "tablecells"
+        case .font: return "textformat"
+        case .pdf: return "doc.richtext"
+        case .text: return "doc.plaintext"
+        case .other: return "doc"
+        }
+    }
+
+    static func tooltip(for node: TypstFileNode) -> String {
+        switch node.link {
+        case .outside: return "\(node.name) is a link to something outside the project; Typst cannot read it."
+        case .broken: return "\(node.name) is a link to something that is not there."
+        default: return node.path
+        }
+    }
+}
+
+extension TypstExplorerView {
+    /// The badges of the last compilation by file, with each folder holding the sum of what is inside it.
+    @MainActor
+    static func badges(from store: TypstDiagnosticsStore) -> [String: TypstFileTree.Badge] {
+        var perFile: [String: TypstFileTree.Badge] = [:]
+        for (file, items) in store.byFile {
+            var badge = TypstFileTree.Badge()
+            for item in items {
+                if item.severity == .error { badge.errors += 1 } else { badge.warnings += 1 }
+            }
+            perFile[file] = badge
+        }
+        return TypstFileTree.badges(files: perFile)
+    }
+}
