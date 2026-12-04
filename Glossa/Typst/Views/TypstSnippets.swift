@@ -1,0 +1,136 @@
+//
+//  TypstSnippets.swift
+//  Glossa
+//
+//  The catalog of snippets the Insert bar and the completion popup offer: Typst fragments ready to compile, as
+//  text with placeholders (`${name}` is `name`, selected so that typing replaces it; `${}` is empty). Pure
+//  values: nothing here touches a view. Tables and headings are made by a function because their size is the
+//  reader's choice; the rest are fixed. `trigger` is what typing offers the snippet for in the completion popup.
+//
+
+import Foundation
+
+struct TypstSnippet: Equatable, Identifiable {
+    enum Category: String, CaseIterable {
+        case structure, content, math, code
+    }
+
+    /// Stable name, for menus and tests.
+    let id: String
+    let title: String
+    let detail: String
+    let category: Category
+    /// The short text that offers it while typing (`tab`, `fig`).
+    let trigger: String
+    /// The snippet with its placeholders, before they are written out.
+    let template: String
+
+    /// The text to insert and where its placeholders are (UTF-16 units, in order).
+    var expanded: (text: String, placeholders: [NSRange]) { TypstCompletionModel.expandAll(template) }
+}
+
+enum TypstSnippets {
+    /// What a table's size may be: more cells than that is not typed by hand.
+    static let tableLimits = 1...20
+    static let headingLevels = 1...6
+
+    /// The default place of a picture before the reader chooses one.
+    static let defaultImagePath = "assets/image.png"
+
+    // MARK: Made to size
+
+    /// A table of `columns` columns and `rows` rows of content, with a header row above them when `header`.
+    static func table(rows: Int, columns: Int, header: Bool = true) -> TypstSnippet {
+        let rows = clamp(rows, to: tableLimits)
+        let columns = clamp(columns, to: tableLimits)
+        func line(_ cell: (Int) -> String) -> String {
+            "  " + (1...columns).map { "[\(cell($0))]" }.joined(separator: ", ") + ","
+        }
+        var lines = ["#table(", "  columns: \(columns),"]
+        if header { lines.append("  table.header(" + (1...columns).map { "[${Header \($0)}]" }.joined(separator: ", ") + "),") }
+        for _ in 1...rows { lines.append(line { _ in "${}" }) }
+        lines.append(")")
+        return TypstSnippet(id: "table", title: "Table", detail: "A table of \(rows) × \(columns)\(header ? " with a header row" : "").",
+                            category: .content, trigger: "tab", template: lines.joined(separator: "\n"))
+    }
+
+    /// A heading of `level` (1 is the largest).
+    static func heading(level: Int) -> TypstSnippet {
+        let level = clamp(level, to: headingLevels)
+        return TypstSnippet(id: "heading\(level)", title: "Heading \(level)", detail: "A level \(level) heading.",
+                            category: .structure, trigger: "h\(level)",
+                            template: String(repeating: "=", count: level) + " ${Title}")
+    }
+
+    /// A picture at `path` (relative to the file), or at the default place.
+    static func image(path: String? = nil) -> TypstSnippet {
+        TypstSnippet(id: "image", title: "Image", detail: "A picture from a file, scaled to the text width.",
+                     category: .content, trigger: "img",
+                     template: "#image(\"\(quoted(path))\", width: ${100%})")
+    }
+
+    /// A numbered figure with a caption and a label to refer to it, around a picture at `path`.
+    static func figure(path: String? = nil) -> TypstSnippet {
+        TypstSnippet(id: "figure", title: "Figure", detail: "A picture with a caption and a label to refer to it.",
+                     category: .content, trigger: "fig",
+                     template: "#figure(\n  image(\"\(quoted(path))\", width: ${80%}),\n  caption: [${Caption}],\n) <${fig-label}>")
+    }
+
+    // MARK: Fixed
+
+    static let fixed: [TypstSnippet] = [
+        TypstSnippet(id: "bullets", title: "Bulleted list", detail: "A list with a bullet for each item.",
+                     category: .structure, trigger: "ul", template: "- ${Item}\n- ${Item}\n- ${Item}"),
+        TypstSnippet(id: "numbered", title: "Numbered list", detail: "A list numbered automatically.",
+                     category: .structure, trigger: "ol", template: "+ ${Item}\n+ ${Item}\n+ ${Item}"),
+        TypstSnippet(id: "equation", title: "Equation", detail: "A formula in the line of text.",
+                     category: .math, trigger: "eq", template: "$${x}$"),
+        TypstSnippet(id: "equationBlock", title: "Equation block", detail: "A formula on its own line.",
+                     category: .math, trigger: "eqb", template: "$ ${x} $"),
+        TypstSnippet(id: "codeBlock", title: "Code block", detail: "Raw text in a monospaced block, with its language.",
+                     category: .code, trigger: "code", template: "```${text}\n${code}\n```"),
+        TypstSnippet(id: "link", title: "Link", detail: "A link to a web address.",
+                     category: .content, trigger: "link", template: "#link(\"${https://example.com}\")[${text}]"),
+        TypstSnippet(id: "footnote", title: "Footnote", detail: "A note at the foot of the page.",
+                     category: .content, trigger: "fn", template: "#footnote[${Note}]"),
+        TypstSnippet(id: "reference", title: "Reference", detail: "A reference to a label of the document.",
+                     category: .content, trigger: "ref", template: "@${label}"),
+        TypstSnippet(id: "pageBreak", title: "Page break", detail: "Starts a new page.",
+                     category: .structure, trigger: "pb", template: "#pagebreak()"),
+    ]
+
+    /// Every snippet with its usual shape (a 3 × 2 table, a level 1–3 heading), in the order a menu shows them.
+    static let all: [TypstSnippet] =
+        [heading(level: 1), heading(level: 2), heading(level: 3), table(rows: 2, columns: 3), image(), figure()] + fixed
+
+    // MARK: Looking up
+
+    /// The snippet that `trigger` names exactly, ignoring case.
+    static func snippet(forTrigger trigger: String) -> TypstSnippet? {
+        let needle = trigger.lowercased()
+        return all.first { $0.trigger == needle }
+    }
+
+    /// The snippets typing `typed` offers: those whose trigger begins with it, shortest trigger first, then in menu order.
+    /// Nothing typed offers none: snippets are asked for, never forced on someone writing.
+    static func matching(_ typed: String) -> [TypstSnippet] {
+        let needle = typed.lowercased()
+        guard !needle.isEmpty else { return [] }
+        return all.enumerated()
+            .filter { $0.element.trigger.hasPrefix(needle) }
+            .sorted { ($0.element.trigger.count, $0.offset) < ($1.element.trigger.count, $1.offset) }
+            .map(\.element)
+    }
+
+    // MARK: Helpers
+
+    private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int { min(max(value, range.lowerBound), range.upperBound) }
+
+    /// A path as it goes between the quotes of a Typst string: backslashes and quotes escaped, and a `${` written
+    /// as `\u{24}{` (the same text to Typst) so that it is not read as a placeholder.
+    private static func quoted(_ path: String?) -> String {
+        guard let path, !path.isEmpty else { return "${\(defaultImagePath)}" }
+        let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return escaped.replacingOccurrences(of: "${", with: "\\u{24}{")
+    }
+}

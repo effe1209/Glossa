@@ -80,8 +80,15 @@ struct TypstCompletionModel: Equatable {
 
     /// Writes a snippet out: the text, and the range of its first placeholder (the end when it has none).
     static func expand(_ snippet: String) -> (text: String, selection: NSRange) {
+        let all = expandAll(snippet)
+        return (all.text, all.placeholders.first ?? NSRange(location: (all.text as NSString).length, length: 0))
+    }
+
+    /// Writes a snippet out with every placeholder: `${name}` becomes `name` (`${}` becomes nothing) and its range
+    /// in the text is kept, in order. A marker that never closes stays as written.
+    static func expandAll(_ snippet: String) -> (text: String, placeholders: [NSRange]) {
         var out = ""
-        var first: NSRange?
+        var placeholders: [NSRange] = []
         var rest = snippet[...]
         while let open = rest.range(of: "${") {
             out += rest[..<open.lowerBound]
@@ -91,12 +98,12 @@ struct TypstCompletionModel: Equatable {
                 break
             }
             let name = String(rest[open.upperBound..<close])
-            if first == nil { first = NSRange(location: (out as NSString).length, length: (name as NSString).length) }
+            placeholders.append(NSRange(location: (out as NSString).length, length: (name as NSString).length))
             out += name
             rest = rest[rest.index(after: close)...]
         }
         out += rest
-        return (out, first ?? NSRange(location: (out as NSString).length, length: 0))
+        return (out, placeholders)
     }
 
     // MARK: When typing asks
