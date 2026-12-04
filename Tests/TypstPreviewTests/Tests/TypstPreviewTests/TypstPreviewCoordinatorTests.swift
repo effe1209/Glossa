@@ -244,6 +244,135 @@ final class TypstPreviewCoordinatorTests: XCTestCase {
         XCTAssertEqual(after.y, 600, accuracy: 25, "the top of the last page, not its bottom")
     }
 
+    // MARK: A place that survives documents of any length (T5.3)
+
+    /// The reader on `page` (0-based) at `y` (page space) of a `pages`-page document in `surface`.
+    private func readerLands(on page: Int, y: CGFloat = 300, in surface: Surface) throws {
+        surface.host.layoutSubtreeIfNeeded()
+        let target = try XCTUnwrap(surface.view.document?.page(at: page))
+        surface.view.land(on: PDFDestination(page: target, at: CGPoint(x: 0, y: y)))
+    }
+
+    func testAPlaceLostToAShortDocumentComesBackWhenTheDocumentGrowsAgain() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 1)
+        try readerLands(on: 8, in: surface)
+        let before = try XCTUnwrap(readerPosition(of: surface.view))
+
+        await coordinator.show(pdf: makePDF(pages: 4), generation: 2)       // a deletion shortens it for a moment
+        XCTAssertEqual(try XCTUnwrap(readerPosition(of: surface.view)).page, 3, "the last page, as before")
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 3)      // and the text is back
+        let after = try XCTUnwrap(readerPosition(of: surface.view))
+        XCTAssertEqual(after.page, 8, "back where the reader was reading, not left on page 4")
+        XCTAssertEqual(after.y, before.y, accuracy: 3)
+    }
+
+    func testAReaderWhoMovedWhileTheDocumentWasShortKeepsWhereTheyWent() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 1)
+        try readerLands(on: 8, in: surface)
+        await coordinator.show(pdf: makePDF(pages: 4), generation: 2)
+        try readerLands(on: 1, y: 450, in: surface)                         // the reader scrolls up on their own
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 3)
+        let after = try XCTUnwrap(readerPosition(of: surface.view))
+        XCTAssertEqual(after.page, 1, "the reader's own move wins over what they once had")
+        XCTAssertEqual(after.y, 450, accuracy: 3)
+    }
+
+    func testAReaderWhoScrolledOnTheSamePageWhileTheDocumentWasShortKeepsThatToo() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 1)
+        try readerLands(on: 8, in: surface)
+        await coordinator.show(pdf: makePDF(pages: 4), generation: 2)       // on the last page, at its top
+        try readerLands(on: 3, y: 380, in: surface)                          // 220 points down the same page
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 3)
+        let after = try XCTUnwrap(readerPosition(of: surface.view))
+        XCTAssertEqual(after.page, 3, "where they scrolled to, not where they once were")
+        XCTAssertEqual(after.y, 380, accuracy: 3)
+    }
+
+    func testAReaderWhoWentToAnotherPageAtTheSameHeightHasMoved() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 1)
+        try readerLands(on: 8, y: 450, in: surface)
+        await coordinator.show(pdf: makePDF(pages: 4), generation: 2)       // the last page, at its top (600)
+        try readerLands(on: 1, y: 600, in: surface)                          // another page, the same height
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 3)
+        XCTAssertEqual(try XCTUnwrap(readerPosition(of: surface.view)).page, 1)
+    }
+
+    func testTheOriginalPlaceIsKeptThroughSeveralShortDocuments() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 12), generation: 1)
+        try readerLands(on: 9, in: surface)
+        for (generation, pages) in [(2, 5), (3, 3), (4, 6), (5, 2), (6, 12)] {
+            await coordinator.show(pdf: makePDF(pages: pages), generation: generation)
+        }
+        XCTAssertEqual(try XCTUnwrap(readerPosition(of: surface.view)).page, 9)
+    }
+
+    func testFiftyRecompilesWithAChangingNumberOfPagesNeverLoseThePlace() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 1)
+        try readerLands(on: 6, in: surface)
+        let before = try XCTUnwrap(readerPosition(of: surface.view))
+        // 50 documents of 3 to 12 pages, in a fixed scramble.
+        var pages = 7
+        for generation in 2...51 {
+            pages = 3 + (pages * 5 + generation) % 10
+            await coordinator.show(pdf: makePDF(pages: pages), generation: generation)
+            let now = try XCTUnwrap(readerPosition(of: surface.view))
+            if pages > 6 {
+                XCTAssertEqual(now.page, 6, "generation \(generation), \(pages) pages")
+                XCTAssertEqual(now.y, before.y, accuracy: 3, "generation \(generation)")
+            } else {
+                XCTAssertEqual(now.page, pages - 1, "generation \(generation), \(pages) pages: the last page")
+            }
+        }
+        await coordinator.show(pdf: makePDF(pages: 10), generation: 52)
+        let end = try XCTUnwrap(readerPosition(of: surface.view))
+        XCTAssertEqual(end.page, 6)
+        XCTAssertEqual(end.y, before.y, accuracy: 3)
+    }
+
+    func testTheZoomSurvivesDocumentsOfAnyLength() async throws {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 8), generation: 1)
+        surface.view.scaleFactor = 1.5
+        try readerLands(on: 5, in: surface)
+        for (generation, pages) in [(2, 3), (3, 12), (4, 1), (5, 9)] {
+            await coordinator.show(pdf: makePDF(pages: pages), generation: generation)
+            XCTAssertEqual(surface.view.scaleFactor, 1.5, accuracy: 0.001, "\(pages) pages")
+            XCTAssertFalse(surface.view.autoScales)
+        }
+    }
+
+    func testAReaderFittingTheWidthKeepsFittingThroughDocumentsOfAnyLength() async {
+        let coordinator = TypstPreviewCoordinator()
+        let surface = Surface()
+        coordinator.attach(surface.view)
+        await coordinator.show(pdf: makePDF(pages: 4), generation: 1)
+        XCTAssertTrue(surface.view.autoScales)
+        for (generation, pages) in [(2, 9), (3, 1), (4, 6)] {
+            await coordinator.show(pdf: makePDF(pages: pages), generation: generation)
+            XCTAssertTrue(surface.view.autoScales, "\(pages) pages")
+        }
+    }
+
     func testTheFirstDocumentFitsTheWidthAndLaterOnesLeaveTheZoomAlone() async {
         let coordinator = TypstPreviewCoordinator()
         let surface = Surface()

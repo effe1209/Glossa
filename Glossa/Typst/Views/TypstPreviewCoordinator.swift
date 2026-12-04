@@ -338,13 +338,29 @@ final class TypstPreviewCoordinator {
         var anchor: (index: Int, point: CGPoint)?
         if let destination = view.readerDestination, let page = destination.page, let old = view.document {
             let index = old.index(for: page)
-            if index != NSNotFound { anchor = (index, destination.point) }
+            if index != NSNotFound {
+                let current = (index: index, point: destination.point)
+                // A shorter document moved the reader to its last page. If they have not moved since, the place they
+                // meant is the one they had before, and a longer document gives it back; if they have moved, that
+                // move is the place now.
+                if let meant = intendedPlace, let landed = landedPlace, Self.isSamePlace(current, landed) {
+                    anchor = meant
+                } else {
+                    anchor = current
+                    intendedPlace = current
+                }
+            }
         }
         let isFirstDocument = view.document == nil
         if !isFirstDocument { holdPreviousFrame(on: view) }
+        // Setting the scale limits switches off fitting the pane's width; a reader who was fitting keeps fitting.
+        let wasFitting = view.autoScales
         view.document = new
         applyScaleLimits(to: view)
+        if wasFitting { view.autoScales = true }
         if isFirstDocument {
+            intendedPlace = nil
+            landedPlace = nil
             applyFirstDocumentSettings(to: view)
             applyPendingReveal()
             return
@@ -354,6 +370,21 @@ final class TypstPreviewCoordinator {
         guard let page = new.page(at: index) else { return }
         let point = index == anchor.index ? anchor.point : CGPoint(x: anchor.point.x, y: last.bounds(for: view.displayBox).maxY)
         view.land(on: PDFDestination(page: page, at: point))
+        // Where the view is now, to tell later whether the reader has moved it.
+        if let destination = view.readerDestination, let landedOn = destination.page, view.document === new {
+            let landedIndex = new.index(for: landedOn)
+            if landedIndex != NSNotFound { landedPlace = (landedIndex, destination.point) }
+        }
+    }
+
+    /// The place the reader had before a shorter document moved them, and where the view was just after the last landing.
+    /// Without a move of the reader's own in between, the first is the place to go back to.
+    @ObservationIgnored private var intendedPlace: (index: Int, point: CGPoint)?
+    @ObservationIgnored private var landedPlace: (index: Int, point: CGPoint)?
+
+    /// The same page, at the same height give or take what the view rounds.
+    private static func isSamePlace(_ a: (index: Int, point: CGPoint), _ b: (index: Int, point: CGPoint)) -> Bool {
+        a.index == b.index && abs(a.point.y - b.point.y) < 4
     }
 }
 
