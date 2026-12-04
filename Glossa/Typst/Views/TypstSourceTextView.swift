@@ -6,7 +6,7 @@
 //  to the caret is minimal. Left to itself, the view jumped by about half its height when the caret
 //  went past the bottom edge (Return on the last visible line), so the text seemed to move and vanish
 //  under the reader. Here the view moves only as far as keeps the caret a few lines inside the edge, and
-//  not at all when it already is. It also draws what decorates the text and must not touch it: the diagnostic
+//  not at all when it already is. It helps with editing (indentation, brackets: `TypstAutoEdit`) and draws what decorates the text and must not touch it: the diagnostic
 //  underlines and Find's matches, from spans that follow the text as it is edited.
 //
 
@@ -122,6 +122,44 @@ final class TypstSourceTextView: NSTextView {
 
     /// How many lines of context stay between the caret and the edge it scrolled towards.
     static let contextLines: CGFloat = 3
+
+    // MARK: Editing help (see TypstAutoEdit)
+
+    /// Applies an edit as one undo step, through the usual change notifications.
+    private func apply(_ edit: TypstAutoEdit.Edit) {
+        guard shouldChangeText(in: edit.range, replacementString: edit.text), let storage = textStorage else { return }
+        storage.replaceCharacters(in: edit.range, with: edit.text)
+        setSelectedRange(edit.selection)
+        didChangeText()
+        scrollRangeToVisible(selectedRange())
+    }
+
+    private var canHelp: Bool { isEditable && !hasMarkedText() }
+
+    override func insertNewline(_ sender: Any?) {
+        guard canHelp else { super.insertNewline(sender); return }
+        apply(TypstAutoEdit.newline(in: string as NSString, selection: selectedRange()))
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        guard canHelp, let edit = TypstAutoEdit.backspace(in: string as NSString, selection: selectedRange()) else {
+            super.deleteBackward(sender)
+            return
+        }
+        apply(edit)
+    }
+
+    override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        // Only a character typed at the caret (AppKit passes no range for it); a paste, an input method and
+        // a programmatic insertion with a range are left alone.
+        let typed = (insertString as? String) ?? (insertString as? NSAttributedString)?.string
+        if canHelp, replacementRange.location == NSNotFound, let typed, typed.count == 1, let character = typed.first,
+           let edit = TypstAutoEdit.typing(character, in: string as NSString, selection: selectedRange()) {
+            apply(edit)
+            return
+        }
+        super.insertText(insertString, replacementRange: replacementRange)
+    }
 
     override func scrollRangeToVisible(_ range: NSRange) {
         guard let scrollView = enclosingScrollView, let target = Self.rect(of: range, in: self) else {
