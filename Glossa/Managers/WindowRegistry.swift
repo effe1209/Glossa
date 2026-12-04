@@ -233,9 +233,11 @@ final class WindowRegistry {
         for entry in entries.values where entry.window != nil {
             for session in entry.tabManager.sessions.values {
                 session.content.markdown?.recoverySession?.retire()
+                session.content.typst?.recoverySession?.retire()
             }
         }
         MarkdownRecoveryStore.shared.flush()
+        TypstRecoveryStore.shared.flush()
     }
 
     // MARK: - Session Restore (S8 P1)

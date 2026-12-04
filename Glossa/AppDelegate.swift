@@ -226,12 +226,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         recoveryRestoreTask = Task { [weak self] in
             let records = await MarkdownRecoveryStore.shared.load()
-            guard !Task.isCancelled, let self, !records.isEmpty, !self.terminationApproved else { return }
+            let typstRecords = await TypstRecoveryStore.shared.load()
+            guard !Task.isCancelled, let self, !records.isEmpty || !typstRecords.isEmpty, !self.terminationApproved else { return }
             let manager = TabManager()
             for record in records { manager.restoreRecoveredMarkdown(record) }
+            for record in typstRecords { manager.restoreRecoveredTypst(record) }
             guard let window = self.createNewWindow(with: manager) else { return }
             WindowRegistry.shared.register(manager, window: window)
-            manager.postTransientToast("Recovered \(records.count) unsaved note(s). Save to keep these copies.")
+            let count = records.count + typstRecords.count
+            manager.postTransientToast(typstRecords.isEmpty
+                ? "Recovered \(count) unsaved note(s). Save to keep these copies."
+                : "Recovered \(count) unsaved document(s). Save to keep these copies.")
             WindowRegistry.shared.dismissTransientPlaceholderWindowForExternalOpen()
         }
     }

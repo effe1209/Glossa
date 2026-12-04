@@ -40,6 +40,9 @@ final class TypstContent {
     var compileHandler: (@MainActor () -> Void)?
     var canCompile: Bool { compileHandler != nil }
 
+    /// Keeps the unsaved text in the recovery store; started by the host (`startRecovery`).
+    @ObservationIgnored private(set) var recoverySession: TypstRecoverySession?
+
     /// Runs the compiler for this tab. Made with the content, started by `beginCompiling()`.
     @ObservationIgnored private(set) var compilation: TypstCompilationDriver?
 
@@ -147,6 +150,13 @@ final class TypstContent {
         self.init(buffer: try TypstBuffer(contentsOf: url), fileAccess: access)
     }
 
+    /// Starts keeping this tab's unsaved text in `store`. The host does it for the tabs it makes; a content
+    /// made in a test has none.
+    func startRecovery(store: TypstRecoveryStore, interval: Duration = .seconds(2)) {
+        guard recoverySession == nil else { return }
+        recoverySession = TypstRecoverySession(buffer: buffer, store: store, interval: interval)
+    }
+
     // MARK: Saving rules
 
     /// A file read with damaged UTF-8 and not yet confirmed for overwrite: writing now would replace
@@ -166,6 +176,7 @@ final class TypstContent {
     /// Releases the access to the file. The text stays readable; nothing more can be written to a
     /// scoped location after this.
     func cleanup() {
+        recoverySession?.retire()
         compilation?.stop()
         fileAccess = nil
     }
@@ -205,6 +216,7 @@ extension TypstContent: TabDocument {
         do {
             try buffer.save()
             compilation?.documentSaved()
+            recoverySession?.checkpoint()
             return true
         } catch {
             logger.error("Typst save failed: \(error.localizedDescription)")
@@ -224,6 +236,7 @@ extension TypstContent: TabDocument {
         }
         fileAccess = access
         compilation?.locationChanged()
+        recoverySession?.checkpoint()
         return true
     }
 
@@ -244,6 +257,7 @@ extension TypstContent: TabDocument {
         case .success(let result):
             buffer.didSave(result)
             compilation?.documentSaved()
+            recoverySession?.checkpoint()
             return !buffer.isDirty
         case .failure(let error):
             logger.error("Typst quit save failed: \(error.localizedDescription)")

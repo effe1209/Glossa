@@ -152,6 +152,7 @@ extension TabManager {
     func newTypstDocument() {
         if isEditingPages { isEditingPages = false }
         let content = TypstContent()
+        startTypstRecovery(content)
         if let activeID = activeTabID, let session = sessions[activeID],
            session.contentKind == .pdf,
            session.canReplaceWithoutPrompt, !isAwaitingPassword(for: activeID) {
@@ -399,9 +400,31 @@ extension TabManager {
     /// happens before any tab or session changes, so a failure leaves everything as it was.
     /// The file is read on the main actor: a source file is small, and a cloud-only one
     /// has already been downloaded by `openDocument`.
+    /// Keeps a Typst tab's unsaved text in the recovery store, as a note's is, except in the test host and in
+    /// the QA runs that measure something else.
+    private func startTypstRecovery(_ content: TypstContent) {
+        guard !TestEnvironment.isRunningTests else { return }
+        #if DEBUG
+        if !RecoveryQA.isRequested, QAPresentation.runsInBackground || QAReplay.isRequested || WindowCloseQA.isRequested { return }
+        #endif
+        content.startRecovery(store: .shared)
+    }
+
+    /// A recovered Typst draft is a separate untitled document. Its original file remains untouched and the
+    /// normal Save As and close confirmation still apply.
+    func restoreRecoveredTypst(_ record: TypstRecoveryStore.Record) {
+        newTypstDocument()
+        guard let id = activeTabID, let content = sessions[id]?.content.typst else { return }
+        content.buffer.replaceText(record.text)
+        content.recoverySession?.adopt(record)
+        if let index = tabs.firstIndex(where: { $0.id == id }) { tabs[index].title = record.title }
+    }
+
     private func loadTypstContent(from url: URL, isSecurityScoped: Bool) -> TypstContent? {
         do {
-            return try TypstContent(contentsOf: url, isSecurityScoped: isSecurityScoped)
+            let content = try TypstContent(contentsOf: url, isSecurityScoped: isSecurityScoped)
+            startTypstRecovery(content)
+            return content
         } catch {
             if case TypstBuffer.LoadError.notText = error {
                 closedTabStore.documentSettled(url)
