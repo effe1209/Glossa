@@ -63,6 +63,16 @@ struct TypstTabView: View {
         .task { openExplorerIfProject() }
         // Until the folder is watched, a compilation is when the tree is read again.
         .onChange(of: content.diagnostics.generation) { _, _ in explorer?.reload() }
+        // Something in the folder changed on disk: the tree is read again, and a file that was reloaded is said.
+        .onChange(of: content.folderChanges) { _, _ in explorer?.reload() }
+        .onChange(of: content.reloadNotice) { _, notice in
+            guard !notice.names.isEmpty else { return }
+            let names = notice.names.map { "“\($0)”" }.joined(separator: ", ")
+            tabManager.postTransientToast("\(names) changed on disk and \(notice.names.count == 1 ? "was" : "were") updated.", duration: 3)
+        }
+        .onChange(of: content.folderIsGone) { _, gone in
+            if gone { tabManager.postTransientToast("The project folder is no longer there. Your open files are kept.", duration: 4) }
+        }
         // Export on save: the first PDF written, and a PDF that could not be updated.
         .onChange(of: content.autoExportNotice) { _, notice in
             if let message = notice.message { tabManager.postTransientToast(message, duration: 3) }

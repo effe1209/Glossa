@@ -44,6 +44,7 @@ extension TabManager {
         if case .opened(let tab) = outcome, let project = manager.project(owner: self, tabID: tab) {
             // The folder is the compiler's root, and the tab can open the folder's other files.
             if case .resolved(let main, _) = project.mainFile { sessions[tab]?.content.typst?.attachProject(root: project.folder, main: main) }
+            if let typst = sessions[tab]?.content.typst { wireDiskChanges(of: typst, tab: tab) }
             // The project lives as long as the tab that shows it.
             sessions[tab]?.content.typst?.onCleanup = { [weak manager, weak project] in
                 guard let manager, let project else { return }
@@ -52,6 +53,33 @@ extension TabManager {
             // A project shows its files from the start; ⌥⌘S hides them.
             sessions[tab]?.uiState.showingOutline = true
             if bringsToFront { WindowRegistry.shared.bringToFront(for: self) }
+        }
+    }
+
+    /// What happens when a file of the project changes on disk under unsaved edits, or is deleted: the reader chooses, as
+    /// for a Markdown note changed outside. Only the tab in front, in a visible window, asks; another waits for its turn
+    /// (`TypstContent.checkOpenFiles` runs again when the tab comes to the front).
+    private func wireDiskChanges(of content: TypstContent, tab: UUID) {
+        content.diskConflictHandler = { [weak self, weak content] path, buffer, conflict in
+            guard let self, let content, !self.isPresentingExternalChangePrompt, !TestEnvironment.isRunningTests,
+                  self.activeTabID == tab, WindowRegistry.shared.window(for: self)?.isVisible == true,
+                  NSApp.modalWindow == nil else { return }
+            self.isPresentingExternalChangePrompt = true
+            defer { self.isPresentingExternalChangePrompt = false }
+            switch conflict {
+            case .modified(let loaded):
+                switch self.externalChangePrompt(path, true) {
+                case .reload: buffer.reload(from: loaded)
+                case .keepMine: buffer.acknowledgeDisk(date: loaded.modificationDate)
+                case .cancel: break
+                }
+            case .missing:
+                switch self.missingFilePrompt(path, buffer.isDirty) {
+                case .keepOpen: buffer.keepAfterMissingFile()
+                case .close:
+                    if path == content.projectFiles?.main { self.closeTab(tab) } else { content.discardFile(path) }
+                }
+            }
         }
     }
 

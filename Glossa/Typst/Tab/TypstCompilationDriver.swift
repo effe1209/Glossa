@@ -49,6 +49,8 @@ final class TypstCompilationDriver {
     private enum Command {
         case text(path: String, text: String)
         case request(TypstCompileReason)
+        /// Files changed on disk: what the compiler read from them is forgotten.
+        case invalidate([String])
     }
 
     /// The document's own file (the main file of a project): what is compiled and exported.
@@ -130,6 +132,13 @@ final class TypstCompilationDriver {
     func fileChanged(path: String, text: String) {
         guard hasStarted else { return }
         commands?.yield(.text(path: path, text: text))
+    }
+
+    /// Files of the project changed on disk (paths from the root): they are read again, and a compilation follows. Nil
+    /// when the tab lost track of what changed: the compiler is made again, so nothing it read before is kept.
+    func filesChangedOnDisk(_ paths: [String]?) {
+        guard hasStarted else { return }
+        if let paths { commands?.yield(.invalidate(paths)) } else { start(firstRequest: .fileSystem) }
     }
 
     /// The path of the file being edited, from the compiler's root.
@@ -292,6 +301,9 @@ final class TypstCompilationDriver {
                     switch command {
                     case .text(let path, let text): try? await service.edit(path: path, text: text)
                     case .request(let reason): await service.request(reason)
+                    case .invalidate(let paths):
+                        for path in paths { try? await service.invalidate(path: path) }
+                        await service.request(.fileSystem)
                     }
                 }
             })

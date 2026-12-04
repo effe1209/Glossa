@@ -50,7 +50,9 @@ private final class FakeCompiler: TypstCompiling, @unchecked Sendable {
     func setMain(_ path: String) throws {}
     func setOverlay(path: String, text: String) throws { lock.withLock { _overlays.append((path, text)) } }
     func removeOverlay(path: String) throws {}
-    func invalidate(path: String) throws {}
+    private var _invalidated: [String] = []
+    var invalidated: [String] { lock.withLock { _invalidated } }
+    func invalidate(path: String) throws { lock.withLock { _invalidated.append(path) } }
     func previewTarget(file: String, byteOffset: Int) throws -> (page: Int, x: Double, y: Double)? {
         lock.withLock { _targetQueries.append(byteOffset); return _targets[byteOffset] }
     }
@@ -991,5 +993,285 @@ final class TypstProjectTabTests: XCTestCase {
         content.find.setQuery("A")
         content.find.runSearch()
         XCTAssertEqual(content.find.resultCount, 1, "A is in `= A`, not in the main file")
+    }
+}
+
+// MARK: - T6.8: the folder changes on disk
+
+@MainActor
+final class TypstProjectDiskTests: XCTestCase {
+    private var box: Sandbox!
+
+    override func setUpWithError() throws {
+        box = try Sandbox()
+        try FileManager.default.createDirectory(at: box.url.appendingPathComponent("chapters"), withIntermediateDirectories: true)
+        _ = try box.file("main.typ", "#include \"chapters/a.typ\"\n")
+        _ = try box.file("chapters/a.typ", "= A\n")
+        _ = try box.file("chapters/b.typ", "= B\n")
+    }
+
+    override func tearDown() async throws { box.remove() }
+
+    private func project(factory: Factory = Factory()) throws -> TypstContent {
+        let url = box.url.appendingPathComponent("main.typ")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: slowDebounce)
+        content.attachProject(root: box.url, main: "main.typ")
+        return content
+    }
+
+    /// Writes `text` into the file with a modification date that is certainly different from the one read.
+    private func writeOutside(_ path: String, _ text: String, ahead: TimeInterval = 30) throws {
+        let url = box.url.appendingPathComponent(path)
+        try Data(text.utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(ahead)], ofItemAtPath: url.path)
+    }
+
+    private func conflicts(_ content: TypstContent) -> ConflictLog {
+        let log = ConflictLog()
+        content.diskConflictHandler = { path, _, conflict in
+            switch conflict {
+            case .modified(let loaded): log.add("\(path): modified \(loaded.text.trimmingCharacters(in: .newlines))")
+            case .missing: log.add("\(path): missing")
+            }
+        }
+        return log
+    }
+
+    final class ConflictLog {
+        var entries: [String] = []
+        func add(_ entry: String) { entries.append(entry) }
+    }
+
+    // What an open file does when the disk changes
+
+    func testACleanFileIsReloadedAndSaid() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        try writeOutside("chapters/a.typ", "= A from outside\n")
+        await content.checkOpenFiles(["chapters/a.typ"])
+        XCTAssertEqual(content.projectFiles?.buffer(for: "chapters/a.typ")?.text, "= A from outside\n")
+        XCTAssertEqual(content.reloadNotice.names, ["chapters/a.typ"])
+        XCTAssertEqual(content.reloadNotice.token, 1)
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testAFileWithUnsavedChangesIsHandedToTheHostAndKeepsTheReadersText() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= mine\n")
+        try writeOutside("chapters/a.typ", "= theirs\n")
+        await content.checkOpenFiles(["chapters/a.typ"])
+        XCTAssertEqual(log.entries, ["chapters/a.typ: modified = theirs"])
+        XCTAssertEqual(content.activeBuffer.text, "= mine\n")
+        XCTAssertEqual(content.reloadNotice.token, 0)
+    }
+
+    func testTheHostCanTakeTheDisksVersion() async throws {
+        let content = try project()
+        content.diskConflictHandler = { _, buffer, conflict in
+            if case .modified(let loaded) = conflict { buffer.reload(from: loaded) }
+        }
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= mine\n")
+        try writeOutside("chapters/a.typ", "= theirs\n")
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(content.activeBuffer.text, "= theirs\n")
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testKeepingMineIsNotAskedAgain() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        content.diskConflictHandler = { [log] path, buffer, conflict in
+            if case .modified(let loaded) = conflict { log.add("asked"); buffer.acknowledgeDisk(date: loaded.modificationDate) }
+        }
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= mine\n")
+        try writeOutside("chapters/a.typ", "= theirs\n")
+        await content.checkOpenFiles(nil)
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(log.entries, ["asked"])
+    }
+
+    func testACleanFileThatIsGoneClosesAndIsSaid() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.showFile("chapters/b.typ")
+        try FileManager.default.removeItem(at: box.url.appendingPathComponent("chapters/b.typ"))
+        await content.checkOpenFiles(["chapters/b.typ"])
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ", "chapters/a.typ"])
+        XCTAssertEqual(content.projectFiles?.active, "chapters/a.typ")
+        XCTAssertEqual(content.reloadNotice.names, ["chapters/b.typ"])
+    }
+
+    func testAFileThatIsGoneUnderUnsavedChangesIsHandedToTheHost() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        content.showFile("chapters/b.typ")
+        content.activeBuffer.replaceText("= typed\n")
+        try FileManager.default.removeItem(at: box.url.appendingPathComponent("chapters/b.typ"))
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(log.entries, ["chapters/b.typ: missing"])
+        XCTAssertEqual(content.projectFiles?.order.count, 2, "it stays open")
+        XCTAssertEqual(content.activeBuffer.text, "= typed\n")
+    }
+
+    func testTheMainFileGoneIsTheHostsToDecideEvenWhenClean() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        try FileManager.default.removeItem(at: box.url.appendingPathComponent("main.typ"))
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(log.entries, ["main.typ: missing"])
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ"])
+    }
+
+    func testTheMainFileIsReloadedToo() async throws {
+        let content = try project()
+        try writeOutside("main.typ", "= new main\n")
+        await content.checkOpenFiles(["main.typ"])
+        XCTAssertEqual(content.buffer.text, "= new main\n")
+        XCTAssertEqual(content.reloadNotice.names, ["main.typ"])
+    }
+
+    func testFilesNotNamedAreNotLookedAt() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.showFile("chapters/b.typ")
+        try writeOutside("chapters/a.typ", "= changed\n")
+        await content.checkOpenFiles(["chapters/b.typ"])
+        XCTAssertEqual(content.projectFiles?.buffer(for: "chapters/a.typ")?.text, "= A\n")
+    }
+
+    func testAnUnchangedDateReadsNothing() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(content.reloadNotice.token, 0)
+    }
+
+    func testOurOwnSaveIsNotAChange() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= saved\n")
+        XCTAssertTrue(content.saveSync())
+        await content.checkOpenFiles(nil)
+        XCTAssertTrue(log.entries.isEmpty)
+        XCTAssertEqual(content.reloadNotice.token, 0)
+        XCTAssertEqual(content.activeBuffer.text, "= saved\n")
+    }
+
+    func testATouchedFileWithTheSameTextOnlyUpdatesTheDate() async throws {
+        let content = try project()
+        let log = conflicts(content)
+        content.showFile("chapters/a.typ")
+        let buffer = try XCTUnwrap(content.projectFiles?.buffer(for: "chapters/a.typ"))
+        buffer.replaceText("= typed\n")   // dirty, so a reload would be a conflict
+        buffer.replaceText("= A\n")
+        try writeOutside("chapters/a.typ", "= A\n")
+        let newDate = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: box.url.appendingPathComponent("chapters/a.typ").path)[.modificationDate] as? Date)
+        await content.checkOpenFiles(nil)
+        XCTAssertEqual(buffer.referenceModificationDate, newDate, "the date is taken, so it is not looked at again")
+        XCTAssertTrue(log.entries.isEmpty)
+        XCTAssertEqual(content.reloadNotice.token, 0)
+    }
+
+    func testLosingTrackLooksAtEveryOpenFile() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        try writeOutside("chapters/a.typ", "= everything again\n")
+        await content.folderChanged(TypstFileWatcher.Batch(paths: [], rootGone: false, rescan: true))
+        XCTAssertEqual(content.projectFiles?.buffer(for: "chapters/a.typ")?.text, "= everything again\n")
+    }
+
+    func testABatchReachesTheCompilerAndTheTreeCounter() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        await content.folderChanged(TypstFileWatcher.Batch(paths: ["assets/p.png"], rootGone: false, rescan: false))
+        await eventually { factory.compiler.invalidated.contains("assets/p.png") }
+        XCTAssertGreaterThan(content.folderChanges, 0)
+        content.cleanup()
+    }
+
+    // What reaches the compiler
+
+    func testAChangedFileIsForgottenByTheCompiler() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        let before = factory.compiler.compiles
+        content.compilation?.filesChangedOnDisk(["assets/p.png", "chapters/a.typ"])
+        await eventually { factory.compiler.compiles > before }
+        XCTAssertEqual(factory.compiler.invalidated, ["assets/p.png", "chapters/a.typ"])
+        content.cleanup()
+    }
+
+    func testLosingTrackMakesTheCompilerAgain() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        content.compilation?.filesChangedOnDisk(nil)
+        await eventually { factory.locations.count == 2 }
+        content.cleanup()
+    }
+
+    func testNothingIsSentBeforeCompilingStarted() throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.compilation?.filesChangedOnDisk(["a.typ"])
+        XCTAssertTrue(factory.compiler.invalidated.isEmpty)
+    }
+
+    // The watcher, end to end
+
+    func testAFileChangedByAnotherAppReachesTheOpenBuffer() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        try await Task.sleep(nanoseconds: 400_000_000)
+        try writeOutside("chapters/a.typ", "= via the watcher\n", ahead: 0)
+        await eventually(timeout: 15) { content.projectFiles?.buffer(for: "chapters/a.typ")?.text == "= via the watcher\n" }
+        XCTAssertGreaterThan(content.folderChanges, 0)
+        content.cleanup()
+    }
+
+    func testANewFileBumpsTheTreeCounter() async throws {
+        let content = try project()
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let before = content.folderChanges
+        _ = try box.file("chapters/new.typ", "= new\n")
+        await eventually(timeout: 15) { content.folderChanges > before }
+        content.cleanup()
+    }
+
+    func testTheFolderBeingDeletedIsSaid() async throws {
+        let content = try project()
+        try await Task.sleep(nanoseconds: 400_000_000)
+        try FileManager.default.removeItem(at: box.url)
+        await eventually(timeout: 15) { content.folderIsGone }
+        XCTAssertFalse(content.buffer.text.isEmpty, "the open text stays")
+        content.cleanup()
+    }
+
+    func testNothingIsWatchedAfterTheTabClosed() async throws {
+        let content = try project()
+        try await Task.sleep(nanoseconds: 400_000_000)
+        content.cleanup()
+        let before = content.folderChanges
+        _ = try box.file("late.typ", "x")
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertEqual(content.folderChanges, before)
+    }
+
+    func testASingleFileTabWatchesNothing() async throws {
+        let url = box.url.appendingPathComponent("main.typ")
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: Factory().make, compileConfig: slowDebounce)
+        _ = try box.file("other.typ", "x")
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertEqual(content.folderChanges, 0)
     }
 }

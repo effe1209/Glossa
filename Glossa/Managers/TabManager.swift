@@ -949,7 +949,7 @@ final class TabManager {
 
     /// Re-entrancy latch so a burst of activation notifications can't stack multiple
     /// external-change prompts for the same tab.
-    @ObservationIgnored private var isPresentingExternalChangePrompt = false
+    @ObservationIgnored var isPresentingExternalChangePrompt = false
     /// The Reload-vs-Keep alert; a seam so tests can answer it without a modal.
     @ObservationIgnored var externalChangePrompt: (_ title: String, _ isDirty: Bool) -> MarkdownExternalChangeChoice
         = presentMarkdownExternalChangePrompt
@@ -1026,6 +1026,8 @@ final class TabManager {
     /// The Typst source file, checked on the same focus events as a Markdown note: a changed file is
     /// reloaded silently while the buffer is clean and asked about when it holds unsaved edits.
     private func performTypstExternalChangeCheck(session: TabSession, content: TypstContent) {
+        // The other files of a project are looked at too (the folder's watcher may have found one while this tab was behind).
+        if content.projectFiles != nil { Task { await content.checkOpenFiles(nil) } }
         guard !isPresentingExternalChangePrompt,
               WindowRegistry.shared.window(for: self)?.isVisible == true,
               let probe = content.buffer.diskProbe() else { return }

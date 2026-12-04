@@ -278,9 +278,87 @@ final class TypstContent {
         let files = TypstProjectFiles(root: root, main: main, mainBuffer: buffer)
         projectFiles = files
         compilation?.useProject(root: files.root, main: main)
+        startWatching()
         compilation?.otherOverlays = { [weak files] in
             (files?.openBuffers ?? []).filter { $0.path != main }.map { ($0.path, $0.buffer.text) }
         }
+    }
+
+    // MARK: The folder on disk
+
+    /// Bumps when something in the project folder changed on disk: the explorer reads its tree again.
+    private(set) var folderChanges = 0
+    /// The project's folder was deleted, renamed or unmounted while the tab was open.
+    private(set) var folderIsGone = false
+    /// Files reloaded because they changed on disk while holding no unsaved changes: the tab says so when `token` changes.
+    var reloadNotice = TypstReloadNotice(names: [], token: 0)
+    /// What the host does when a file changed on disk under unsaved edits, or was deleted. Nothing set: the reader's text is kept.
+    @ObservationIgnored var diskConflictHandler: ((String, TypstBuffer, DiskConflict) -> Void)?
+    @ObservationIgnored private var watcher: TypstFileWatcher?
+
+    enum DiskConflict {
+        /// The file on disk differs from what the buffer last saw, and the buffer has unsaved changes.
+        case modified(TypstBuffer.Loaded)
+        /// The file is gone.
+        case missing
+    }
+
+    /// Starts watching the project folder (the first call only). A change on disk reaches the compiler, the open
+    /// files and the explorer.
+    private func startWatching() {
+        guard watcher == nil, let files = projectFiles else { return }
+        let made = TypstFileWatcher(root: files.root) { [weak self] batch in
+            Task { @MainActor in await self?.folderChanged(batch) }
+        }
+        guard made.start() else { return }
+        watcher = made
+    }
+
+    /// Catches up with a batch of changes on disk. Open files are looked at again: a clean one is reloaded, one with
+    /// unsaved edits is handed to `diskConflictHandler`.
+    func folderChanged(_ batch: TypstFileWatcher.Batch) async {
+        if batch.rootGone {
+            folderIsGone = true
+            watcher?.stop()
+            watcher = nil
+            return
+        }
+        folderChanges += 1
+        compilation?.filesChangedOnDisk(batch.rescan ? nil : batch.paths)
+        await checkOpenFiles(batch.rescan ? nil : Set(batch.paths))
+    }
+
+    /// Looks at the open files (all, or those named) against the disk.
+    func checkOpenFiles(_ paths: Set<String>?) async {
+        guard let files = projectFiles else { return }
+        var reloaded: [String] = []
+        for (path, buffer) in files.openBuffers where paths?.contains(path) ?? true {
+            guard let probe = buffer.diskProbe() else { continue }
+            let observation = await Task.detached(priority: .userInitiated) { TypstBuffer.observe(probe) }.value
+            // The file may have been closed, or saved, while the disk was read.
+            guard files.buffer(for: path) === buffer else { continue }
+            switch buffer.disposition(of: observation, for: probe) {
+            case .none:
+                break
+            case .acknowledge(let date):
+                buffer.acknowledgeDisk(date: date)
+            case .reload(let loaded):
+                buffer.reload(from: loaded)
+                (path == files.main ? recoverySession : extraRecovery[path])?.checkpoint()
+                reloaded.append(path)
+            case .conflict(let loaded):
+                diskConflictHandler?(path, buffer, .modified(loaded))
+            case .missing:
+                // A clean file that is gone just closes (the main one stays: the reader decides).
+                if path != files.main, !buffer.isDirty {
+                    discardFile(path)
+                    reloaded.append(path)
+                } else {
+                    diskConflictHandler?(path, buffer, .missing)
+                }
+            }
+        }
+        if !reloaded.isEmpty { reloadNotice = TypstReloadNotice(names: reloaded, token: reloadNotice.token + 1) }
     }
 
     /// Opens the project file at `path` (reading it if it is not open) and makes it the one being edited. False, and nothing
@@ -369,6 +447,8 @@ final class TypstContent {
         recoverySession?.retire()
         for session in extraRecovery.values { session.retire() }
         extraRecovery = [:]
+        watcher?.stop()
+        watcher = nil
         autoExporter.stop()
         compilation?.stop()
         fileAccess = nil
@@ -516,6 +596,12 @@ extension TypstContent: TabDocument {
     func captureViewSnapshot() {}
     func restoreViewSnapshot() {}
     func clearSearchSnapshot() {}
+}
+
+/// Files that were reloaded after changing on disk, for the toast.
+struct TypstReloadNotice: Equatable {
+    var names: [String]
+    var token: Int
 }
 
 /// A PDF that Export PDF has just written, for the toast.
