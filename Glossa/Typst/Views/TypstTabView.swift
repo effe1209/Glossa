@@ -27,7 +27,7 @@ struct TypstTabView: View {
         self.searchFocusRequest = searchFocusRequest
         self.tabManager = tabManager
         // A file reopened where its cursor was starts with that place selected.
-        let offset = content.buffer.cursorOffset
+        let offset = content.activeBuffer.cursorOffset
         _selection = State(initialValue: offset > 0 ? TypstSelectionRequest(range: offset..<offset, token: 1)
                                                     : TypstSelectionRequest(range: nil, token: 0))
     }
@@ -53,6 +53,8 @@ struct TypstTabView: View {
         VStack(spacing: 0) {
             panes
             TypstDiagnosticsBar(store: content.diagnostics) { item in
+                // A problem in another file of the project opens that file first.
+                if let file = item.file, content.projectFiles != nil, file != content.projectFiles?.active { openFile(file) }
                 guard let range = item.utf16Range else { return }
                 selection = TypstSelectionRequest(range: range, token: selection.token + 1)
             }
@@ -106,7 +108,7 @@ struct TypstTabView: View {
             title: "Go to Line",
             prompt: "Line number",
             onSubmit: { line in
-                if let problem = TypstGoToLine.problem(with: line, in: content.buffer.text) { return problem }
+                if let problem = TypstGoToLine.problem(with: line, in: content.activeBuffer.text) { return problem }
                 // A jump into a source that is not on screen brings it back.
                 if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
                 reveal = SourceLineReveal(line: line - 1, token: reveal.token + 1)
@@ -118,6 +120,26 @@ struct TypstTabView: View {
     }
 
     // MARK: Project files
+
+    private var fileBarHeight: CGFloat { content.projectFiles != nil && layout.showsSource ? TypstFileBar.height : 0 }
+
+    /// Opens a file of the project into the source; says so when it cannot be.
+    private func openFile(_ path: String) {
+        guard content.showFile(path) else {
+            switch content.openFailure {
+            case .notText: tabManager.postTransientToast("“\(path)” is not a text file.")
+            case .notInProject, .none: tabManager.postTransientToast("“\(path)” is not a file of this project.")
+            case .unreadable: tabManager.postTransientToast("“\(path)” could not be read.")
+            }
+            return
+        }
+        if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
+        sourceFocusToken += 1
+    }
+
+    private func closeFile(_ path: String) {
+        tabManager.closeProjectFile(path, in: content)
+    }
 
     private var project: TypstProject? { TypstProjectManager.shared.project(owner: tabManager, tabID: tabID) }
 
@@ -148,17 +170,19 @@ struct TypstTabView: View {
                     if let explorer, explorerWidth > 0 {
                         TypstExplorerView(model: explorer, projectName: project?.folder.lastPathComponent ?? "",
                                           mainFile: { if case .resolved(let path, _)? = project?.mainFile { return path } else { return nil } }(),
-                                          badges: TypstExplorerView.badges(from: content.diagnostics), topInset: topInset)
+                                          activeFile: content.projectFiles?.active,
+                                          badges: TypstExplorerView.badges(from: content.diagnostics), topInset: topInset,
+                                          onOpen: { openFile($0) })
                             .frame(width: explorerWidth)
                         Divider()
                     }
                     if layout.showsSource {
                         // Tied to the content, so a different document gets a fresh editor.
                         TypstSourceEditor(
-                            buffer: content.buffer,
-                            text: content.buffer.text,
+                            buffer: content.activeBuffer,
+                            text: content.activeBuffer.text,
                             fontSize: Self.sourceFontSize,
-                            topInset: topInset,
+                            topInset: topInset + fileBarHeight,
                             appearanceName: nil,
                             reveal: reveal,
                             selection: selection,
@@ -169,7 +193,7 @@ struct TypstTabView: View {
                             snippetPort: content.snippets,
                             pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false }
                         )
-                        .id(ObjectIdentifier(content))
+                        .id(ObjectIdentifier(content.activeBuffer))
                         .frame(width: sourceWidth)
                     }
                     if layout == .split { Divider() }
@@ -178,6 +202,13 @@ struct TypstTabView: View {
                             .padding(.top, topInset)
                             .frame(maxWidth: .infinity)
                     }
+                }
+                if let files = content.projectFiles, layout.showsSource {
+                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) })
+                        .frame(width: sourceWidth)
+                        .offset(x: explorerWidth)
+                        .padding(.top, topInset)
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
                 if layout == .split {
                     SplitDividerHandle(

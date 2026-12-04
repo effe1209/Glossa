@@ -25,7 +25,13 @@ import TypstCore
 @MainActor
 @Observable
 final class TypstContent {
+    /// The document's own file: the file of a single-file tab, the main file of a project. What the tab is saved, titled and
+    /// recovered as.
     let buffer: TypstBuffer
+    /// The files of a project open for editing, when the tab is a project (`attachProject`).
+    private(set) var projectFiles: TypstProjectFiles?
+    /// The file being edited: `buffer`, or another file of the project.
+    var activeBuffer: TypstBuffer { projectFiles?.activeBuffer ?? buffer }
     /// The preview's last valid document and the view showing it. Lives with the content, so a view
     /// that is torn down and rebuilt finds it again.
     let preview = TypstPreviewCoordinator()
@@ -41,8 +47,14 @@ final class TypstContent {
     /// to show where that came from.
     func jumpToSource(page: Int, x: Double, y: Double) {
         Task { [weak self] in
-            guard let self, let range = await self.compilation?.sourceRange(page: page, x: x, y: y) else { return }
-            self.sourceJump = TypstSourceJumpRequest(range: range, token: self.sourceJump.token + 1)
+            guard let self, let compilation = self.compilation, let place = await compilation.sourcePlace(page: page, x: x, y: y) else { return }
+            // A click that came from another file of the project opens it first.
+            if place.file != compilation.activePath {
+                guard self.projectFiles != nil, self.showFile(place.file) else { return }
+            }
+            let text = self.activeBuffer.text
+            guard let offset = TextOffsets(text).utf16Offset(forByte: place.byteOffset) else { return }
+            self.sourceJump = TypstSourceJumpRequest(range: TypstSourceJump.range(in: text, offset: offset), token: self.sourceJump.token + 1)
         }
     }
 
@@ -100,7 +112,7 @@ final class TypstContent {
     /// preview (the text compiled to nothing, or it has not compiled yet) is said by `previewMisses`.
     func showInPreview() {
         previewRequests += 1
-        let cursor = buffer.cursorOffset
+        let cursor = activeBuffer.cursorOffset
         Task { [weak self] in
             guard let self else { return }
             if let target = await self.compilation?.previewTarget(cursor: cursor), self.preview.reveal(page: target.page, x: target.x, y: target.y) {
@@ -139,7 +151,7 @@ final class TypstContent {
     /// What the source underlines: the problems of the latest compilation that point into this
     /// document's own file (one inside another project file or a package is not in this text).
     var underlineSet: TypstUnderlineSet {
-        let main = buffer.url?.lastPathComponent ?? TypstCompilationDriver.untitledMainFile
+        let main = projectFiles?.active ?? buffer.url?.lastPathComponent ?? TypstCompilationDriver.untitledMainFile
         let marks = diagnostics.items.compactMap { item -> TypstDiagnosticMark? in
             guard item.file == main, let range = item.utf16Range else { return nil }
             return TypstDiagnosticMark(range: range, isError: item.severity == .error)
@@ -230,8 +242,9 @@ final class TypstContent {
         let buffer = buffer ?? TypstBuffer()
         self.buffer = buffer
         self.fileAccess = fileAccess
-        diagnostics = TypstDiagnosticsStore { [weak buffer] _ in buffer?.text }
-        find = TypstFindDriver { [weak buffer] in buffer?.text ?? "" }
+        let owner = OwnerLink()
+        diagnostics = TypstDiagnosticsStore { path in owner.content?.text(ofFile: path) }
+        find = TypstFindDriver { owner.content?.activeBuffer.text ?? "" }
         let driver = TypstCompilationDriver(buffer: buffer, preview: preview, diagnostics: diagnostics,
                                             makeCompiler: makeCompiler, config: compileConfig,
                                             evictCompilerCache: evictCompilerCache,
@@ -240,7 +253,80 @@ final class TypstContent {
         compileHandler = { [weak driver] in driver?.request(.manual) }
         preview.onSourceClick = { [weak self] page, x, y in self?.jumpToSource(page: page, x: x, y: y) }
         buffer.onTextChange = { [weak driver] in driver?.textChanged($0) }
+        owner.content = self
     }
+
+    /// Lets closures made before `self` is whole reach it afterwards.
+    private final class OwnerLink {
+        weak var content: TypstContent?
+    }
+
+    /// The text of the project file at `path` as it was compiled: the open buffer's, else what the disk holds. In a single
+    /// file, the document's own.
+    private func text(ofFile path: String) -> String? {
+        guard let files = projectFiles else { return buffer.text }
+        if let open = files.buffer(for: path) { return open.text }
+        return (try? TypstBuffer.read(from: files.url(for: path)))?.text
+    }
+
+    // MARK: Project files
+
+    /// The tab is a project folder: its folder is the compiler's root, `main` (from the root) the file compiled, and other
+    /// files of the folder can be opened beside it.
+    func attachProject(root: URL, main: String) {
+        guard projectFiles == nil else { return }
+        let files = TypstProjectFiles(root: root, main: main, mainBuffer: buffer)
+        projectFiles = files
+        compilation?.useProject(root: files.root, main: main)
+        compilation?.otherOverlays = { [weak files] in
+            (files?.openBuffers ?? []).filter { $0.path != main }.map { ($0.path, $0.buffer.text) }
+        }
+    }
+
+    /// Opens the project file at `path` (reading it if it is not open) and makes it the one being edited. False, and nothing
+    /// changes, when it cannot be opened (see `TypstProjectFiles.OpenFailure`; `openFailure` says which).
+    @discardableResult
+    func showFile(_ path: String) -> Bool {
+        guard let files = projectFiles else { return false }
+        switch files.open(path, onOpen: { [weak self] path, buffer in self?.wire(buffer, path: path) }) {
+        case .failure(let failure):
+            openFailure = failure
+            return false
+        case .success:
+            files.activate(path)
+            compilation?.activeBuffer = files.activeBuffer
+            return true
+        }
+    }
+
+    /// Why the last `showFile` failed.
+    private(set) var openFailure: TypstProjectFiles.OpenFailure?
+
+    /// Closes the project file at `path` unless it has unsaved changes or is the main file. Returns whether it closed.
+    @discardableResult
+    func closeFile(_ path: String) -> Bool {
+        guard let files = projectFiles, files.close(path) else { return false }
+        extraRecovery.removeValue(forKey: path)?.retire()
+        compilation?.activeBuffer = files.activeBuffer
+        return true
+    }
+
+    /// Closes the file and loses its unsaved changes (the reader chose to).
+    func discardFile(_ path: String) {
+        guard let files = projectFiles else { return }
+        files.discard(path)
+        extraRecovery.removeValue(forKey: path)?.retire()
+        compilation?.activeBuffer = files.activeBuffer
+    }
+
+    /// A project file was just read: its edits go to the compiler, and its unsaved text is kept for recovery.
+    private func wire(_ buffer: TypstBuffer, path: String) {
+        buffer.onTextChange = { [weak compilation] in compilation?.fileChanged(path: path, text: $0) }
+        if let recoveryStore { extraRecovery[path] = TypstRecoverySession(buffer: buffer, store: recoveryStore) }
+    }
+
+    @ObservationIgnored private var recoveryStore: TypstRecoveryStore?
+    @ObservationIgnored private var extraRecovery: [String: TypstRecoverySession] = [:]
 
     /// Opens `url`. When `isSecurityScoped`, the scope is held until `cleanup()`; if reading fails the
     /// scope is released again.
@@ -253,6 +339,7 @@ final class TypstContent {
     /// made in a test has none.
     func startRecovery(store: TypstRecoveryStore, interval: Duration = .seconds(2)) {
         guard recoverySession == nil else { return }
+        recoveryStore = store
         recoverySession = TypstRecoverySession(buffer: buffer, store: store, interval: interval)
     }
 
@@ -280,6 +367,8 @@ final class TypstContent {
         onCleanup = nil
         ended?()
         recoverySession?.retire()
+        for session in extraRecovery.values { session.retire() }
+        extraRecovery = [:]
         autoExporter.stop()
         compilation?.stop()
         fileAccess = nil
@@ -290,8 +379,8 @@ final class TypstContent {
 // MARK: - TabDocument
 
 extension TypstContent: TabDocument {
-    var undoManager: UndoManager { buffer.undo.manager }
-    var undoAvailability: UndoAvailability { buffer.undo.availability }
+    var undoManager: UndoManager { activeBuffer.undo.manager }
+    var undoAvailability: UndoAvailability { activeBuffer.undo.availability }
 
     var restoreBookmark: Data? { fileAccess?.securityScopedBookmark }
 
@@ -302,9 +391,10 @@ extension TypstContent: TabDocument {
     var canReplaceWithoutPrompt: Bool { buffer.url == nil && !buffer.isDirty }
 
     var canSave: Bool { true }
-    var canSaveAs: Bool { true }
+    /// A project is saved where it is: Save As would move one file out from under the others.
+    var canSaveAs: Bool { projectFiles == nil }
 
-    var isDirty: Bool { buffer.isDirty }
+    var isDirty: Bool { buffer.isDirty || projectFiles?.dirtyPaths.isEmpty == false }
 
     /// What the source editor asks while typing; nil until compiling can be done for this tab.
     var completionProvider: TypstCompletionProvider {
@@ -324,18 +414,42 @@ extension TypstContent: TabDocument {
     @discardableResult
     func saveSync() -> Bool {
         guard canWriteInPlace else { return false }
+        let wroteOthers = saveOtherFiles()
         // Saving a document that has not changed still refreshes its PDF, when that is on: the command was given.
-        guard buffer.isDirty else { exportAfterSave(); return true }
+        guard buffer.isDirty else {
+            if wroteOthers != nil { compilation?.documentSaved() }
+            exportAfterSave()
+            return wroteOthers != false
+        }
         do {
             try buffer.save()
             compilation?.documentSaved()
             recoverySession?.checkpoint()
             exportAfterSave()
-            return true
+            return wroteOthers != false
         } catch {
             logger.error("Typst save failed: \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// Writes the other project files that have unsaved changes. nil when there was nothing to write, else whether every one
+    /// was written.
+    private func saveOtherFiles() -> Bool? {
+        guard let files = projectFiles else { return nil }
+        var result: Bool?
+        for (path, other) in files.openBuffers where path != files.main && other.isDirty {
+            guard !other.needsOverwriteConfirmation else { result = false; continue }
+            do {
+                try other.save()
+                extraRecovery[path]?.checkpoint()
+                result = result ?? true
+            } catch {
+                logger.error("Typst save of \(path) failed: \(error.localizedDescription)")
+                result = false
+            }
+        }
+        return result
     }
 
     func saveAsSync(to url: URL, isSecurityScoped: Bool) -> Bool {
@@ -367,7 +481,16 @@ extension TypstContent: TabDocument {
     /// confirmation (the host asks first), and stops if approval is withdrawn.
     func saveForQuitInBackground(context: QuitSaveContext, whileApproved: @escaping () -> Bool) async -> Bool {
         guard context.owner() != nil, whileApproved(), canWriteInPlace else { return false }
-        guard buffer.isDirty else { return true }
+        if let files = projectFiles {
+            for (path, other) in files.openBuffers where path != files.main && other.isDirty {
+                guard whileApproved(), !other.needsOverwriteConfirmation, let plan = other.makeSavePlan() else { return false }
+                let outcome = await Task.detached { Result { try TypstFileWriter.save(plan) } }.value
+                guard case .success(let result) = outcome else { return false }
+                other.didSave(result)
+                extraRecovery[path]?.checkpoint()
+            }
+        }
+        guard buffer.isDirty else { return !isDirty }
         guard let plan = buffer.makeSavePlan() else { return false }
         let outcome = await Task.detached { Result { try TypstFileWriter.save(plan) } }.value
         switch outcome {
@@ -375,7 +498,7 @@ extension TypstContent: TabDocument {
             buffer.didSave(result)
             compilation?.documentSaved()
             recoverySession?.checkpoint()
-            return !buffer.isDirty
+            return !isDirty
         case .failure(let error):
             logger.error("Typst quit save failed: \(error.localizedDescription)")
             if whileApproved(), let owner = context.owner() {

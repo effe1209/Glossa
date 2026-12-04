@@ -1,0 +1,135 @@
+//
+//  TypstProjectFiles.swift
+//  Glossa
+//
+//  The files of a Typst project that are open for editing in one tab: the main file (always, the tab's own document) and
+//  the others the reader opened from the explorer, in the order they were opened, with the one being edited. Every file is
+//  a `TypstBuffer`, so each keeps its own text, undo history and cursor. A file is named by its path from the project's
+//  root with `/` between folders. Only a text file inside the folder can be opened: not a hidden one, not one a link
+//  leads out of the folder to, not a picture or a PDF.
+//
+
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class TypstProjectFiles {
+    enum OpenFailure: Error, Equatable {
+        /// Not a file of the project the reader may edit: outside the folder, hidden, a folder, or missing.
+        case notInProject
+        /// A file that is not text (a picture, a font, a PDF).
+        case notText
+        case unreadable
+    }
+
+    /// The project's folder, links resolved.
+    let root: URL
+    /// The file compiled, from the root. Always open, and never closed.
+    let main: String
+    /// The open files, in the order they were opened (the main file first).
+    private(set) var order: [String]
+    private var buffers: [String: TypstBuffer]
+    /// The file being edited.
+    private(set) var active: String
+
+    init(root: URL, main: String, mainBuffer: TypstBuffer) {
+        self.root = root.standardizedFileURL.resolvingSymlinksInPath()
+        self.main = main
+        order = [main]
+        buffers = [main: mainBuffer]
+        active = main
+    }
+
+    func buffer(for path: String) -> TypstBuffer? { buffers[path] }
+
+    var activeBuffer: TypstBuffer { buffers[active]! }
+
+    /// The open buffers, in order.
+    var openBuffers: [(path: String, buffer: TypstBuffer)] { order.compactMap { path in buffers[path].map { (path, $0) } } }
+
+    /// Paths of the files with unsaved changes.
+    var dirtyPaths: [String] { order.filter { buffers[$0]?.isDirty == true } }
+
+    func url(for path: String) -> URL { path.split(separator: "/").reduce(root) { $0.appendingPathComponent(String($1)) } }
+
+    /// The path of `url` from the root, when it lies inside the folder.
+    func path(of url: URL) -> String? {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let base = root.pathComponents
+        guard target.count > base.count, Array(target.prefix(base.count)) == base else { return nil }
+        return target[base.count...].joined(separator: "/")
+    }
+
+    /// Whether `path` names a file the reader can open for editing.
+    func isOpenable(_ path: String) -> Bool { check(path) == nil }
+
+    private func check(_ path: String) -> OpenFailure? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !parts.isEmpty, !path.hasPrefix("/"), !parts.contains(where: { $0.hasPrefix(".") }) else { return .notInProject }
+        let url = self.url(for: parts.joined(separator: "/"))
+        var isDirectory: ObjCBool = false
+        // `fileExists` follows links: a link to nothing is not a file.
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+              self.path(of: url) != nil else { return .notInProject }
+        return nil
+    }
+
+    /// Opens the file (reading it unless it is open) and returns its buffer; `activate` selects it. `onOpen` runs for a buffer
+    /// that was just read, so the tab can wire it in before anything else sees it.
+    @discardableResult
+    func open(_ path: String, onOpen: (String, TypstBuffer) -> Void = { _, _ in }) -> Result<TypstBuffer, OpenFailure> {
+        let path = Self.normalized(path)
+        if let existing = buffers[path] { return .success(existing) }
+        if let failure = check(path) { return .failure(failure) }
+        let buffer: TypstBuffer
+        do {
+            buffer = try TypstBuffer(contentsOf: url(for: path))
+        } catch let error as TypstBuffer.LoadError where error == .notText {
+            return .failure(.notText)
+        } catch {
+            return .failure(.unreadable)
+        }
+        buffers[path] = buffer
+        order.append(path)
+        onOpen(path, buffer)
+        return .success(buffer)
+    }
+
+    /// Makes `path` the file being edited, if it is open.
+    @discardableResult
+    func activate(_ path: String) -> Bool {
+        let path = Self.normalized(path)
+        guard buffers[path] != nil else { return false }
+        active = path
+        return true
+    }
+
+    /// Closes a file. The main file stays, and so does one with unsaved changes (the caller asks the reader first and
+    /// saves or `discard`s it). When the file being edited closes, the one opened before it takes over.
+    @discardableResult
+    func close(_ path: String) -> Bool {
+        let path = Self.normalized(path)
+        guard path != main, let buffer = buffers[path], !buffer.isDirty, let index = order.firstIndex(of: path) else { return false }
+        remove(path, at: index)
+        return true
+    }
+
+    /// Closes a file whatever it holds: the reader chose to lose the changes.
+    func discard(_ path: String) {
+        let path = Self.normalized(path)
+        guard path != main, let index = order.firstIndex(of: path) else { return }
+        remove(path, at: index)
+    }
+
+    private func remove(_ path: String, at index: Int) {
+        order.remove(at: index)
+        buffers[path]?.onTextChange = nil
+        buffers[path] = nil
+        if active == path { active = order[max(0, index - 1)] }
+    }
+
+    private static func normalized(_ path: String) -> String {
+        path.split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }.joined(separator: "/")
+    }
+}

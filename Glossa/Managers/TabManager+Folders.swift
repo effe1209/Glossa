@@ -42,6 +42,8 @@ extension TabManager {
             tell: { [weak self] in self?.postTransientToast($0) })
         let outcome = TypstFolderOpening.run(folder: url, manager: manager, owner: self, seams: seams)
         if case .opened(let tab) = outcome, let project = manager.project(owner: self, tabID: tab) {
+            // The folder is the compiler's root, and the tab can open the folder's other files.
+            if case .resolved(let main, _) = project.mainFile { sessions[tab]?.content.typst?.attachProject(root: project.folder, main: main) }
             // The project lives as long as the tab that shows it.
             sessions[tab]?.content.typst?.onCleanup = { [weak manager, weak project] in
                 guard let manager, let project else { return }
@@ -50,6 +52,28 @@ extension TabManager {
             // A project shows its files from the start; ⌥⌘S hides them.
             sessions[tab]?.uiState.showingOutline = true
             if bringsToFront { WindowRegistry.shared.bringToFront(for: self) }
+        }
+    }
+
+    /// Closes a file of the project that is open beside the main one. With unsaved changes the reader chooses first.
+    func closeProjectFile(_ path: String, in content: TypstContent) {
+        guard let buffer = content.projectFiles?.buffer(for: path) else { return }
+        if content.closeFile(path) { return }
+        guard buffer.isDirty, !TestEnvironment.isRunningTests else { return }
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        alert.messageText = "Do you want to save the changes made to “\(path)”?"
+        alert.informativeText = "Your changes will be lost if you don’t save them."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don’t Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            if content.saveSync() { content.closeFile(path) } else { postTransientToast("“\(path)” could not be saved.") }
+        case .alertSecondButtonReturn:
+            content.discardFile(path)
+        default:
+            break
         }
     }
 

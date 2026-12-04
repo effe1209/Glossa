@@ -47,11 +47,19 @@ final class TypstCompilationDriver {
     nonisolated static let untitledMainFile = "untitled.typ"
 
     private enum Command {
-        case text(String)
+        case text(path: String, text: String)
         case request(TypstCompileReason)
     }
 
+    /// The document's own file (the main file of a project): what is compiled and exported.
     private let buffer: TypstBuffer
+    /// The file being edited: the main file, or another file of the project. Completions, clicks in the preview and the cursor's
+    /// place in it are about this one.
+    var activeBuffer: TypstBuffer
+    /// The project folder, when the tab is a project: the compiler's root, with the main file named from it.
+    private var project: TypstProjectLocation?
+    /// The other project files open, as (path from the root, text): sent to the compiler as overlays when it starts.
+    var otherOverlays: () -> [(path: String, text: String)] = { [] }
     private let preview: TypstPreviewCoordinator
     private let diagnostics: TypstDiagnosticsStore
     private let makeCompiler: CompilerFactory
@@ -82,6 +90,7 @@ final class TypstCompilationDriver {
          setCompiling: @escaping (Bool) -> Void) {
         self.evictCompilerCache = evictCompilerCache
         self.buffer = buffer
+        self.activeBuffer = buffer
         self.preview = preview
         self.diagnostics = diagnostics
         self.makeCompiler = makeCompiler
@@ -102,10 +111,39 @@ final class TypstCompilationDriver {
         }
     }
 
-    /// The text changed. Does nothing before the first request: the start sends the text as it is then.
+    /// The tab is a project: its folder is the compiler's root and `main` (from the root) the file compiled. Done before
+    /// the first compilation; after it, the compiler is made again for the new root.
+    func useProject(root: URL, main: String) {
+        let place = TypstProjectLocation(root: root, main: main)
+        guard project != place else { return }
+        project = place
+        if hasStarted { start(firstRequest: .manual) }
+    }
+
+    /// The text of the document's own file changed. Does nothing before the first request: the start sends the text as
+    /// it is then.
     func textChanged(_ text: String) {
+        fileChanged(path: location.main, text: text)
+    }
+
+    /// The text of the file at `path` (from the root) changed.
+    func fileChanged(path: String, text: String) {
         guard hasStarted else { return }
-        commands?.yield(.text(text))
+        commands?.yield(.text(path: path, text: text))
+    }
+
+    /// The path of the file being edited, from the compiler's root.
+    var activePath: String {
+        guard let project, let url = activeBuffer.url else { return location.main }
+        return Self.path(of: url, under: project.root) ?? location.main
+    }
+
+    /// `url` as a path from `root` with `/` between folders, when it lies inside it (links resolved).
+    nonisolated static func path(of url: URL, under root: URL) -> String? {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let base = root.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard target.count > base.count, Array(target.prefix(base.count)) == base else { return nil }
+        return target[base.count...].joined(separator: "/")
     }
 
     /// The options at `caret` (UTF-16 units) of `text`, which is also what the compiler now holds of the file.
@@ -116,7 +154,7 @@ final class TypstCompilationDriver {
         guard let byte = offsets.byteOffset(forUTF16: caret) else { return nil }
         let found: TypstCompletions?
         do {
-            found = try await service.completions(path: location.main, text: text, byteOffset: byte, explicit: explicit)
+            found = try await service.completions(path: activePath, text: text, byteOffset: byte, explicit: explicit)
         } catch {
             return nil
         }
@@ -131,6 +169,14 @@ final class TypstCompilationDriver {
     /// nothing, at another file, or at a link. The compiler answers for the last good preview, resolved against the
     /// text as it is now: exact for text the edits did not touch.
     func sourceRange(page: Int, x: Double, y: Double) async -> Range<Int>? {
+        guard let place = await sourcePlace(page: page, x: x, y: y), place.file == activePath else { return nil }
+        let text = activeBuffer.text
+        guard let offset = TextOffsets(text).utf16Offset(forByte: place.byteOffset) else { return nil }
+        return TypstSourceJump.range(in: text, offset: offset)
+    }
+
+    /// The file (from the root) and byte offset a click on the preview came from, in any file of the project.
+    func sourcePlace(page: Int, x: Double, y: Double) async -> (file: String, byteOffset: Int)? {
         guard hasStarted, failure == nil, let service else { return nil }
         let jump: TypstJump?
         do {
@@ -138,10 +184,8 @@ final class TypstCompilationDriver {
         } catch {
             return nil
         }
-        guard case .source(let file, let package, let byteOffset)? = jump, package == nil, file == location.main else { return nil }
-        let text = buffer.text
-        guard let offset = TextOffsets(text).utf16Offset(forByte: byteOffset) else { return nil }
-        return TypstSourceJump.range(in: text, offset: offset)
+        guard case .source(let file, let package, let byteOffset)? = jump, package == nil else { return nil }
+        return (file, byteOffset)
     }
 
     /// Where the cursor's text (`cursor`, UTF-16 units of the buffer) is in the preview: page from 1, then points from the
@@ -149,11 +193,12 @@ final class TypstCompilationDriver {
     /// near it are tried (`TypstPreviewReveal.candidateOffsets`). Nil when none is.
     func previewTarget(cursor: Int) async -> (page: Int, x: Double, y: Double)? {
         guard hasStarted, failure == nil, let service else { return nil }
-        let text = buffer.text
+        let text = activeBuffer.text
+        let path = activePath
         let offsets = TextOffsets(text)
         for candidate in TypstPreviewReveal.candidateOffsets(in: text, cursor: cursor) {
             guard let byte = offsets.byteOffset(forUTF16: candidate) else { continue }
-            if let target = try? await service.previewTarget(path: location.main, byteOffset: byte) { return target }
+            if let target = try? await service.previewTarget(path: path, byteOffset: byte) { return target }
         }
         return nil
     }
@@ -197,6 +242,7 @@ final class TypstCompilationDriver {
     // MARK: Starting
 
     private var location: TypstProjectLocation {
+        if let project { return project }
         if let url = buffer.url {
             return TypstProjectLocation(root: url.deletingLastPathComponent(), main: url.lastPathComponent)
         }
@@ -222,6 +268,7 @@ final class TypstCompilationDriver {
         let factory = makeCompiler
         let config = config
         let initialText = buffer.text
+        let others = otherOverlays()
 
         runTasks.append(Task { [weak self] in
             self?.setCompiling(true)
@@ -238,11 +285,12 @@ final class TypstCompilationDriver {
             self.service = service
             self.runTasks.append(Task { [weak self] in await self?.consume(service.events, epoch: mine) })
             try? await service.setOverlay(path: place.main, text: initialText)
+            for other in others where other.path != place.main { try? await service.setOverlay(path: other.path, text: other.text) }
             self.runTasks.append(Task { [weak self] in
                 for await command in stream {
                     guard let self, self.epoch == mine else { return }
                     switch command {
-                    case .text(let text): try? await service.edit(path: place.main, text: text)
+                    case .text(let path, let text): try? await service.edit(path: path, text: text)
                     case .request(let reason): await service.request(reason)
                     }
                 }

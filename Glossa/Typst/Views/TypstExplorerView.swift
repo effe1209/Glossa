@@ -4,8 +4,8 @@
 //
 //  The folder of a Typst project as a tree, in a column beside the source (not over it). Folders open as the reader
 //  asks (`TypstFileTree` reads one folder at a time); the main file has a star; a file with errors or warnings has a
-//  badge, and a closed folder shows the sum of what it holds. For now it only shows: opening a file from it comes with
-//  the project's several buffers.
+//  badge, and a closed folder shows the sum of what it holds. A click opens a text file into the source, and the file
+//  being edited is marked.
 //
 
 import Observation
@@ -73,9 +73,13 @@ struct TypstExplorerView: View {
     let projectName: String
     /// The main file, from the root.
     let mainFile: String?
+    /// The file being edited, from the root.
+    var activeFile: String?
     /// Errors and warnings per file, from the last compilation.
     let badges: [String: TypstFileTree.Badge]
     let topInset: CGFloat
+    /// The reader clicked a file that can be opened.
+    var onOpen: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacingXS) {
@@ -90,8 +94,9 @@ struct TypstExplorerView: View {
                 }
                 ForEach(rows, id: \.node.id) { row in
                     TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
-                                     isMain: row.node.path == mainFile, badge: badges[row.node.path]) {
-                        model.toggle(row.node)
+                                     isMain: row.node.path == mainFile, isActive: row.node.path == activeFile,
+                                     badge: badges[row.node.path]) {
+                        if row.node.isExpandable { model.toggle(row.node) } else if row.node.isEditable { onOpen(row.node.path) }
                     }
                 }
             }
@@ -107,6 +112,7 @@ private struct TypstExplorerRow: View {
     let depth: Int
     let isExpanded: Bool
     let isMain: Bool
+    var isActive = false
     let badge: TypstFileTree.Badge?
     let toggle: () -> Void
 
@@ -140,6 +146,7 @@ private struct TypstExplorerRow: View {
         .font(.callout)
         .padding(.leading, CGFloat(depth) * 12)
         .padding(.vertical, 3)
+        .background(isActive ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
         .onTapGesture(perform: toggle)
         .help(Self.tooltip(for: node))

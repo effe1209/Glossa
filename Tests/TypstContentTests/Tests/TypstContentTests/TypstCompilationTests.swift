@@ -688,3 +688,308 @@ final class TypstExportOnSaveTests: XCTestCase {
         XCTAssertEqual(content.autoExportNotice.token, 0, "nothing is said for a tab that is gone")
     }
 }
+
+// MARK: - T6.7: several files in one project tab
+
+@MainActor
+final class TypstProjectTabTests: XCTestCase {
+    private var box: Sandbox!
+    private var root: URL { box.url.resolvingSymlinksInPath() }
+
+    override func setUpWithError() throws {
+        box = try Sandbox()
+        try FileManager.default.createDirectory(at: box.url.appendingPathComponent("chapters"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: box.url.appendingPathComponent("assets"), withIntermediateDirectories: true)
+        _ = try box.file("main.typ", "#include \"chapters/a.typ\"\n")
+        _ = try box.file("chapters/a.typ", "= A\n")
+        _ = try box.file("chapters/b.typ", "= B\n")
+        _ = try box.file("refs.bib", "@book{x}\n")
+        _ = try box.file(".hidden.typ", "x")
+        try Data([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 0, 0]).write(to: box.url.appendingPathComponent("assets/p.png"))
+    }
+
+    override func tearDown() async throws { box.remove() }
+
+    private func project(factory: Factory = Factory(), main: String = "main.typ",
+                         config: TypstCompileServiceConfig = slowDebounce) throws -> TypstContent {
+        let url = box.url.appendingPathComponent(main)
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: url), makeCompiler: factory.make, compileConfig: config)
+        content.attachProject(root: box.url, main: main)
+        return content
+    }
+
+    // The model
+
+    func testOpeningAFileKeepsTheOrderAndTheMainFileFirst() throws {
+        let content = try project()
+        XCTAssertTrue(content.showFile("chapters/b.typ"))
+        XCTAssertTrue(content.showFile("chapters/a.typ"))
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ", "chapters/b.typ", "chapters/a.typ"])
+        XCTAssertEqual(content.projectFiles?.active, "chapters/a.typ")
+        XCTAssertEqual(content.activeBuffer.text, "= A\n")
+        XCTAssertEqual(content.buffer.text, "#include \"chapters/a.typ\"\n", "the document's own file stays the main one")
+    }
+
+    func testOpeningAnOpenFileDoesNotReadItAgain() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= edited\n")
+        content.showFile("main.typ")
+        XCTAssertTrue(content.showFile("chapters/a.typ"))
+        XCTAssertEqual(content.activeBuffer.text, "= edited\n")
+        XCTAssertEqual(content.projectFiles?.order.count, 2)
+    }
+
+    func testFilesThatCannotBeOpened() throws {
+        let content = try project()
+        XCTAssertFalse(content.showFile("nope.typ"));              XCTAssertEqual(content.openFailure, .notInProject)
+        XCTAssertFalse(content.showFile("chapters"));              XCTAssertEqual(content.openFailure, .notInProject)
+        XCTAssertFalse(content.showFile(".hidden.typ"));           XCTAssertEqual(content.openFailure, .notInProject)
+        XCTAssertFalse(content.showFile("../outside.typ"));        XCTAssertEqual(content.openFailure, .notInProject)
+        XCTAssertFalse(content.showFile("/etc/hosts"));            XCTAssertEqual(content.openFailure, .notInProject)
+        XCTAssertFalse(content.showFile("assets/p.png"));          XCTAssertEqual(content.openFailure, .notText)
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ"])
+        XCTAssertEqual(content.projectFiles?.active, "main.typ")
+    }
+
+    func testALinkOutOfTheFolderCannotBeOpened() throws {
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("glossa-out-\(UUID().uuidString).typ")
+        try Data("secret".utf8).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(at: box.url.appendingPathComponent("link.typ"), withDestinationURL: outside)
+        let content = try project()
+        XCTAssertFalse(content.showFile("link.typ"))
+        XCTAssertEqual(content.openFailure, .notInProject)
+    }
+
+    func testClosingAFile() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.showFile("chapters/b.typ")
+        XCTAssertTrue(content.closeFile("chapters/b.typ"))
+        XCTAssertEqual(content.projectFiles?.active, "chapters/a.typ", "the file opened before takes over")
+        XCTAssertFalse(content.closeFile("main.typ"), "the main file stays")
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ", "chapters/a.typ"])
+    }
+
+    func testAFileWithUnsavedChangesDoesNotClose() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= changed\n")
+        XCTAssertFalse(content.closeFile("chapters/a.typ"))
+        XCTAssertEqual(content.projectFiles?.order.count, 2)
+        content.discardFile("chapters/a.typ")
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ"])
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testTheMainFileCannotBeDiscarded() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.discardFile("main.typ")
+        XCTAssertEqual(content.projectFiles?.order, ["main.typ", "chapters/a.typ"])
+    }
+
+    func testUndoFollowsTheFileBeingEdited() throws {
+        let content = try project()
+        let mainManager = content.undoManager
+        content.showFile("chapters/a.typ")
+        XCTAssertTrue(content.undoManager === content.activeBuffer.undo.manager)
+        XCTAssertFalse(content.undoManager === mainManager)
+        content.showFile("main.typ")
+        XCTAssertTrue(content.undoManager === mainManager)
+    }
+
+    // Dirty and save
+
+    func testAnotherFilesChangesCountAsUnsaved() throws {
+        let content = try project()
+        XCTAssertFalse(content.isDirty)
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= changed\n")
+        XCTAssertTrue(content.isDirty)
+        XCTAssertFalse(content.buffer.isDirty)
+    }
+
+    func testSaveWritesEveryChangedFileAndOnlyThose() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.showFile("chapters/b.typ")
+        content.activeBuffer.replaceText("= B changed\n")
+        content.buffer.replaceText("main changed\n")
+        XCTAssertTrue(content.saveSync())
+        XCTAssertEqual(try String(contentsOf: box.url.appendingPathComponent("chapters/b.typ"), encoding: .utf8), "= B changed\n")
+        XCTAssertEqual(try String(contentsOf: box.url.appendingPathComponent("main.typ"), encoding: .utf8), "main changed\n")
+        XCTAssertEqual(try String(contentsOf: box.url.appendingPathComponent("chapters/a.typ"), encoding: .utf8), "= A\n")
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testSaveWithOnlyAnotherFileChangedStillWritesIt() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= only A\n")
+        XCTAssertTrue(content.saveSync())
+        XCTAssertEqual(try String(contentsOf: box.url.appendingPathComponent("chapters/a.typ"), encoding: .utf8), "= only A\n")
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testAFailedWriteOfAnotherFileFailsTheSave() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= changed\n")
+        let folder = box.url.appendingPathComponent("chapters")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        XCTAssertFalse(content.saveSync())
+        XCTAssertTrue(content.isDirty)
+    }
+
+    func testQuitSaveWritesOtherFilesToo() async throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= quit\n")
+        let manager = TabManager()
+        let context = QuitSaveContext(session: TabSession(), owner: { manager }, reveal: {})
+        let saved = await content.saveForQuitInBackground(context: context, whileApproved: { true })
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try String(contentsOf: box.url.appendingPathComponent("chapters/a.typ"), encoding: .utf8), "= quit\n")
+        XCTAssertFalse(content.isDirty)
+    }
+
+    func testAProjectHasNoSaveAs() throws {
+        XCTAssertFalse(try project().canSaveAs)
+    }
+
+    // The compiler
+
+    func testTheCompilerRootsInTheFolderAndCompilesTheMainFile() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        XCTAssertEqual(factory.locations, [TypstProjectLocation(root: root, main: "main.typ")])
+        content.cleanup()
+    }
+
+    func testAMainFileInASubfolderIsNamedFromTheRoot() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory, main: "chapters/a.typ")
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        XCTAssertEqual(factory.locations, [TypstProjectLocation(root: root, main: "chapters/a.typ")])
+        XCTAssertEqual(factory.compiler.overlays.first?.path, "chapters/a.typ")
+        content.cleanup()
+    }
+
+    func testEditsOfAnotherFileGoToTheCompilerUnderItsPath() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory, config: fastDebounce)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        content.showFile("chapters/a.typ")
+        let before = factory.compiler.compiles
+        content.activeBuffer.replaceText("= A edited\n")
+        await eventually { factory.compiler.compiles > before }
+        XCTAssertTrue(factory.compiler.overlays.contains { $0.path == "chapters/a.typ" && $0.text == "= A edited\n" })
+        content.cleanup()
+    }
+
+    func testFilesOpenBeforeTheCompilerStartedAreSentWithTheirText() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("= before start\n")
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        XCTAssertTrue(factory.compiler.overlays.contains { $0.path == "chapters/a.typ" && $0.text == "= before start\n" })
+        content.cleanup()
+    }
+
+    func testACompletionIsAskedAboutTheFileBeingEdited() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        content.showFile("chapters/b.typ")
+        _ = await content.compilation?.completions(text: "= B2\n", caret: 1, explicit: true)
+        XCTAssertTrue(factory.compiler.overlays.contains { $0.path == "chapters/b.typ" && $0.text == "= B2\n" })
+        content.cleanup()
+    }
+
+    func testAClickOnThePreviewFromAnotherFileOpensIt() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { content.status == .upToDate }
+        factory.compiler.jumpAnswer = .source(file: "chapters/b.typ", package: nil, byteOffset: 2)
+        content.jumpToSource(page: 1, x: 1, y: 1)
+        await eventually { content.sourceJump.range != nil }
+        XCTAssertEqual(content.projectFiles?.active, "chapters/b.typ")
+        XCTAssertEqual(content.sourceJump.range, TypstSourceJump.range(in: "= B\n", offset: 2))
+        content.cleanup()
+    }
+
+    func testAClickFromAFileThatCannotBeOpenedDoesNothing() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { content.status == .upToDate }
+        factory.compiler.jumpAnswer = .source(file: "missing.typ", package: nil, byteOffset: 0)
+        content.jumpToSource(page: 1, x: 1, y: 1)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(content.sourceJump.range)
+        XCTAssertEqual(content.projectFiles?.active, "main.typ")
+        content.cleanup()
+    }
+
+    func testDiagnosticsOfAnotherFileAreReadAgainstThatFilesText() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.showFile("chapters/a.typ")
+        content.showFile("main.typ")
+        factory.compiler.pdf = nil
+        factory.compiler.diagnostics = [TypstDiagnostic(severity: .error, message: "bad",
+            location: TypstLocation(file: "chapters/a.typ", package: nil, start: 2, end: 3), hints: [], trace: [])]
+        content.beginCompiling()
+        await eventually { content.diagnostics.errorCount == 1 }
+        let item = try XCTUnwrap(content.diagnostics.byFile["chapters/a.typ"]?.first)
+        XCTAssertEqual(item.line, 1)
+        XCTAssertEqual(item.utf16Range, 2..<3)
+        content.cleanup()
+    }
+
+    func testDiagnosticsOfAFileThatIsNotOpenAreReadFromTheDisk() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        factory.compiler.pdf = nil
+        factory.compiler.diagnostics = [TypstDiagnostic(severity: .error, message: "bad",
+            location: TypstLocation(file: "chapters/b.typ", package: nil, start: 2, end: 3), hints: [], trace: [])]
+        content.beginCompiling()
+        await eventually { content.diagnostics.errorCount == 1 }
+        XCTAssertEqual(content.diagnostics.byFile["chapters/b.typ"]?.first?.utf16Range, 2..<3)
+        content.cleanup()
+    }
+
+    func testTheUnderlinesAreThoseOfTheFileBeingEdited() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        factory.compiler.pdf = nil
+        factory.compiler.diagnostics = [
+            TypstDiagnostic(severity: .error, message: "in main", location: TypstLocation(file: "main.typ", package: nil, start: 0, end: 3), hints: [], trace: []),
+            TypstDiagnostic(severity: .error, message: "in a", location: TypstLocation(file: "chapters/a.typ", package: nil, start: 2, end: 3), hints: [], trace: [])]
+        content.beginCompiling()
+        await eventually { content.diagnostics.errorCount == 2 }
+        XCTAssertEqual(content.underlineSet.marks.map(\.range), [0..<3])
+        content.showFile("chapters/a.typ")
+        XCTAssertEqual(content.underlineSet.marks.map(\.range), [2..<3])
+        content.cleanup()
+    }
+
+    func testFindSearchesTheFileBeingEdited() throws {
+        let content = try project()
+        content.showFile("chapters/a.typ")
+        content.find.setQuery("A")
+        content.find.runSearch()
+        XCTAssertEqual(content.find.resultCount, 1, "A is in `= A`, not in the main file")
+    }
+}
