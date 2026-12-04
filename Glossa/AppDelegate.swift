@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func enqueuePendingURLs(_ urls: [URL], isSecurityScoped: Bool = false) {
         let documentURLs = urls
-            .filter(\.glossaIsOpenableDocument)
+            .filter { $0.glossaIsOpenableDocument || $0.glossaIsOpenableFolder }
             .map(\.glossaCanonicalDocumentURL)
         pendingDocumentOpens.append(contentsOf: documentURLs.map {
             PendingDocumentOpen(url: $0, isSecurityScoped: isSecurityScoped)
@@ -433,7 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         let documentURLs = urls
-            .filter(\.glossaIsOpenableDocument)
+            .filter { $0.glossaIsOpenableDocument || $0.glossaIsOpenableFolder }
             .map(\.glossaCanonicalDocumentURL)
         guard !documentURLs.isEmpty else { return }
 

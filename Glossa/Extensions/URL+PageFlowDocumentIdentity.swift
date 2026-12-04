@@ -60,6 +60,12 @@ extension URL {
     /// set never drifts between entry points. NOT a substitute for the strict
     /// per-engine load firewalls — `PDFManager.loadDocument` stays PDF-only and a
     /// `.md` is still routed exclusively through `MarkdownDocumentManager`.
+    /// A folder that can be opened as a Typst project: a directory, and not a package (an app, a bundle) that Finder shows as one file.
+    var glossaIsOpenableFolder: Bool {
+        guard isFileURL, let values = try? resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) else { return false }
+        return values.isDirectory == true && values.isPackage != true
+    }
+
     var glossaIsOpenableDocument: Bool {
         pathExtension.lowercased() == "pdf" || glossaIsMarkdown || glossaIsEPUB || glossaIsTypst
     }

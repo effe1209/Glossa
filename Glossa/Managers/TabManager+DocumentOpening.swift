@@ -203,6 +203,11 @@ extension TabManager {
     /// on to another app).
     @discardableResult
     func openDocument(url: URL, isSecurityScoped: Bool, replaceCurrent: Bool = false, bringsToFront: Bool = true, pdfPageIndex: Int? = nil) -> Task<Void, Never>? {
+        // A folder is a Typst project (Finder, a drop, Open Recent and a restored window all come through here).
+        if url.glossaIsOpenableFolder {
+            openFolder(url, isSecurityScoped: isSecurityScoped, bringsToFront: bringsToFront)
+            return nil
+        }
         // Decided before anything else changes (or downloads): an unknown extension
         // is reported like any document that won't open, never loaded as a PDF.
         guard documentKind(for: url) != nil else {
@@ -848,6 +853,10 @@ extension TabManager {
         // Already open in this window → focus it, no duplicate.
         if let existingTabID = tabID(for: url) {
             selectTab(existingTabID)
+            return true
+        }
+        if url.glossaIsOpenableFolder {
+            openDocument(url: url, isSecurityScoped: false)
             return true
         }
         // A cloud-only drop downloads off main and opens when it lands; a

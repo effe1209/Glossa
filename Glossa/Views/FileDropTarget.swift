@@ -67,7 +67,7 @@ private struct FileDropTarget: ViewModifier {
             var droppedImages = carriesImageData
             for provider in fileProviders {
                 guard let url = await provider.loadDroppedFileURL() else { continue }
-                if url.glossaIsOpenableDocument {
+                if url.glossaIsOpenableDocument || url.glossaIsOpenableFolder {
                     urls.append(url)
                 } else if hintsImages, PastedImageStore.isImage(url) {
                     droppedImages = true

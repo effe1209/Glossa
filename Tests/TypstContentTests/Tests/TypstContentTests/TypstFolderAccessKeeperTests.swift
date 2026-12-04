@@ -223,4 +223,14 @@ final class TypstFolderAccessKeeperTests: XCTestCase {
         XCTAssertTrue(content.saveAsSync(to: target.appendingPathComponent("b.typ"), isSecurityScoped: false))
         XCTAssertTrue(content.folderAccess.covers(target.appendingPathComponent("b.typ")), "opened from the remembered grant")
     }
+
+    func testWhatIsTiedToTheTabRunsOnceWhenItGoesAway() throws {
+        let (content, _, cleanup) = try tab(keeper(Fake(), grants: .inMemory()))
+        defer { cleanup() }
+        var ended = 0
+        content.onCleanup = { ended += 1 }
+        content.cleanup()
+        content.cleanup()
+        XCTAssertEqual(ended, 1, "a project opened with the tab is closed with it, once")
+    }
 }

@@ -77,6 +77,8 @@ enum ShortcutCatalog {
         ShortcutAction(id: "newMarkdownDocument", title: "New Markdown Document", category: .file, defaultShortcut: ShortcutModel(key: "n")),
         ShortcutAction(id: "newWindow", title: "New Window", category: .file, defaultShortcut: ShortcutModel(key: "n", shift: true)),
         ShortcutAction(id: "openFile", title: "Open", category: .file, defaultShortcut: ShortcutModel(key: "o")),
+        // Typst projects: a folder opened as one. ⇧⌘O is free (⌘O opens a file).
+        ShortcutAction(id: "openFolder", title: "Open Folder", category: .file, defaultShortcut: ShortcutModel(key: "o", shift: true)),
         ShortcutAction(id: "closeTab", title: "Close Tab", category: .file, defaultShortcut: ShortcutModel(key: "w")),
         ShortcutAction(id: "save", title: "Save", category: .file, defaultShortcut: ShortcutModel(key: "s")),
         ShortcutAction(id: "saveAs", title: "Save As", category: .file, defaultShortcut: ShortcutModel(key: "s", shift: true)),

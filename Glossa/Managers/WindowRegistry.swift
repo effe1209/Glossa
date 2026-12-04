@@ -386,18 +386,26 @@ final class WindowRegistry {
             return nil
         }()
 
-        guard let (tabManager, tabID, _) = match else { return false }
+        // Not a tab of its own: a file of an open Typst project is that project's tab.
+        guard let (tabManager, tabID, _) = match else { return activateExistingProject(containing: url, bringsToFront: bringsToFront) }
         if bringsToFront { activate(tabID, in: tabManager) }
         else { tabManager.selectTab(tabID) }
         tabManager.followPDFPageLink(pdfPageIndex, to: url)
         return true
     }
 
-    /// Brings forward the tab that shows the Typst project holding `url` (a file in its folder), in whichever window
-    /// has it. Returns `true` if there was one (the caller should not open the file again).
+    /// Brings forward the tab that shows the Typst project holding `url` (a file in its folder, or the folder itself), in
+    /// whichever window has it. Returns `true` if there was one (the caller should not open it again).
     func activateExistingProject(containing url: URL, bringsToFront: Bool = true) -> Bool {
-        guard let project = TypstProjectManager.shared.project(containing: url),
-              let tabID = project.tabID, let owner = project.owner as? TabManager,
+        let manager = TypstProjectManager.shared
+        // Only a Typst file belongs to a project's tab: a PDF or a note that lies in the folder is its own document.
+        guard let project = (url.glossaIsTypst ? manager.project(containing: url) : nil) ?? manager.project(folder: url) else { return false }
+        return activateProjectTab(project, bringsToFront: bringsToFront)
+    }
+
+    /// Brings forward the tab that shows `project`; whether it is shown in a window.
+    func activateProjectTab(_ project: TypstProject, bringsToFront: Bool = true) -> Bool {
+        guard let tabID = project.tabID, let owner = project.owner as? TabManager,
               entries.values.contains(where: { $0.tabManager === owner && $0.window != nil }) else { return false }
         if bringsToFront { activate(tabID, in: owner) } else { owner.selectTab(tabID) }
         return true

@@ -214,6 +214,9 @@ final class TypstContent {
         return granted
     }
 
+    /// What to do when the tab goes away (set by the host): a project opened with this tab is closed with it. Runs once.
+    @ObservationIgnored var onCleanup: (() -> Void)?
+
     /// Set by the host after the user agreed to overwrite a file that had damaged UTF-8 bytes.
     @ObservationIgnored private var overwriteOfDamagedBytesConfirmed = false
 
@@ -272,6 +275,10 @@ final class TypstContent {
     /// Releases the access to the file. The text stays readable; nothing more can be written to a
     /// scoped location after this.
     func cleanup() {
+        // What was tied to this tab's life (a project folder opened with it) lets go first.
+        let ended = onCleanup
+        onCleanup = nil
+        ended?()
         recoverySession?.retire()
         autoExporter.stop()
         compilation?.stop()

@@ -197,6 +197,12 @@ struct GlossaApp: App {
         .keyboardShortcut(for: "openFile")
         .disabled(focusedTabManager == nil)
 
+        Button("Open Folder…") {
+            focusedTabManager?.openFolderPicker()
+        }
+        .keyboardShortcut(for: "openFolder")
+        .disabled(focusedTabManager == nil)
+
         Menu("Open Recent") {
             ForEach(recentFilesManager.recentFiles) { recentFile in
                 Button(recentFile.displayName) {
