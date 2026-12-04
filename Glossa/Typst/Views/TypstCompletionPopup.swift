@@ -111,6 +111,7 @@ final class TypstCompletionPopupView: NSView {
         case "constant": return ("c", .systemTeal)
         case "type": return ("T", .systemGreen)
         case "syntax": return ("#", .systemPink)
+        case "snippet": return ("◆", .systemMint)
         case "symbol": return ("∑", .systemBlue)
         case "label": return ("@", .systemIndigo)
         case "path": return ("/", .systemBrown)

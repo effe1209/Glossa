@@ -66,8 +66,10 @@ final class TypstCompletionCoordinator {
                 try? await Task.sleep(for: delay)
                 if Task.isCancelled { return }
             }
-            let result = await provider(text, caret, explicit)
+            let core = await provider(text, caret, explicit)
             if Task.isCancelled { return }
+            // The catalog's snippets go in front of what the core offers.
+            let result = TypstSnippetCompletions.merged(core: core, text: text, caret: caret, explicit: explicit)
             self?.received(result, generation: mine, text: text, caret: caret)
         }
     }
@@ -150,10 +152,17 @@ final class TypstCompletionCoordinator {
         guard let popup, let textView else { return false }
         let model = popup.model
         let caret = textView.selectedRange().location
-        let insertion = TypstCompletionModel.insertion(accepting: model.selectedItem, from: model.from, caret: caret)
+        let item = model.selectedItem
         dismiss()
         isApplying = true
-        textView.insertSnippet(text: insertion.text, placeholders: insertion.placeholders, replacing: insertion.range)
+        if let id = item.snippetID, let snippet = TypstSnippets.snippet(withID: id) {
+            // A catalog snippet: it lands as from the Insert menu (indentation, a block on its own lines) in place of
+            // the word that asked for it.
+            textView.insertSnippet(snippet, replacingWord: NSRange(location: min(model.from, caret), length: caret - min(model.from, caret)))
+        } else {
+            let insertion = TypstCompletionModel.insertion(accepting: item, from: model.from, caret: caret)
+            textView.insertSnippet(text: insertion.text, placeholders: insertion.placeholders, replacing: insertion.range)
+        }
         isApplying = false
         return true
     }

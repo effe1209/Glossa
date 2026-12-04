@@ -18,6 +18,8 @@ struct TypstCompletionItem: Equatable {
     var detail: String?
     /// For a symbol, the character it stands for.
     var symbol: String?
+    /// For a snippet of the catalog (`TypstSnippets`), its id: accepting it goes through the snippet insertion.
+    var snippetID: String?
 
     var insertion: String { apply ?? label }
 }

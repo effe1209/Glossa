@@ -182,6 +182,15 @@ final class TypstSourceTextView: NSTextView {
         window?.makeFirstResponder(self)
     }
 
+    /// Inserts a catalog snippet in place of `word` (what was typed to ask for it): planned as if the word were not
+    /// there, so a block does not see it as text on its line, and written over it in one undo step.
+    func insertSnippet(_ snippet: TypstSnippet, replacingWord word: NSRange) {
+        guard isEditable, NSMaxRange(word) <= (string as NSString).length else { return }
+        let without = (string as NSString).replacingCharacters(in: word, with: "") as NSString
+        let plan = TypstSnippetInsertion.plan(for: snippet, in: without, selection: NSRange(location: word.location, length: 0))
+        insertSnippet(text: plan.text, placeholders: plan.placeholders, replacing: word)
+    }
+
     /// Ends the walk through the placeholders; the text stays as it is.
     func endSnippet() { snippetSession = nil }
 

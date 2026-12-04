@@ -121,6 +121,9 @@ enum TypstSnippets {
 
     // MARK: Looking up
 
+    /// The snippet of the catalog with `id`.
+    static func snippet(withID id: String) -> TypstSnippet? { all.first { $0.id == id } }
+
     /// The snippet that `trigger` names exactly, ignoring case.
     static func snippet(forTrigger trigger: String) -> TypstSnippet? {
         let needle = trigger.lowercased()
