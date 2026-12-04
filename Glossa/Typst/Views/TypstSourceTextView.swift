@@ -236,6 +236,8 @@ final class TypstSourceTextView: NSTextView {
 
     /// Set by the editor when the tab can offer completions.
     var completion: TypstCompletionCoordinator?
+    /// Offered every paste first: returns true when it took it (a picture), false to paste as usual.
+    var pasteImage: ((NSPasteboard) -> Bool)?
 
 
     override func moveUp(_ sender: Any?) {
@@ -298,6 +300,19 @@ final class TypstSourceTextView: NSTextView {
         let selection = selectedRange()
         apply(TypstListContinuation.newline(in: text, selection: selection)
               ?? TypstAutoEdit.newline(in: text, selection: selection))
+    }
+
+    /// A text view reads only text from the pasteboard, so Paste (menu and Command-V) stays dimmed for a picture on its
+    /// own. With the picture hook set, picture formats count as readable too; the hook decides what to do with them.
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        let types = super.readablePasteboardTypes
+        guard pasteImage != nil else { return types }
+        return types + [.png, .tiff].filter { !types.contains($0) }
+    }
+
+    override func paste(_ sender: Any?) {
+        if let pasteImage, pasteImage(.general) { return }
+        super.paste(sender)
     }
 
     override func deleteBackward(_ sender: Any?) {

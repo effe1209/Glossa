@@ -79,6 +79,14 @@ enum TypstSnippets {
                      template: "#image(\"\(quoted(path))\", width: ${100%})")
     }
 
+    /// Several pictures, one `#image` on a line of its own each.
+    static func images(paths: [String]) -> TypstSnippet {
+        TypstSnippet(id: "images", title: "Images", detail: "Several pictures, one after the other.",
+                     category: .content, trigger: "",
+                     template: paths.map { "#image(\"\(quoted($0))\", width: ${100%})" }.joined(separator: "\n\n"),
+                     placement: .block)
+    }
+
     /// A numbered figure with a caption and a label to refer to it, around a picture at `path`.
     static func figure(path: String? = nil) -> TypstSnippet {
         TypstSnippet(id: "figure", title: "Figure", detail: "A picture with a caption and a label to refer to it.",

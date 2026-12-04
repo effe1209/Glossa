@@ -142,4 +142,58 @@ enum TypstAssetImporter {
         }
         throw ImportError.copyFailed("no free name for \(name)")
     }
+
+    // MARK: Importing image data (a picture on the clipboard)
+
+    /// The name a pasted picture gets: `Pasted image 20261204153000.png`.
+    static func pastedImageName(at date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMddHHmmss"
+        return "Pasted image \(formatter.string(from: date)).png"
+    }
+
+    /// Writes picture `data` into `documentDirectory/assets` as `name` (or `name 2`… if another picture has it) and
+    /// returns the path to write. The same bytes again are the file already there.
+    static func importImageData(_ data: Data, name: String, documentDirectory: URL,
+                                fileManager: FileManager = .default) throws -> Result {
+        let assets = documentDirectory.appendingPathComponent(folderName, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: assets.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+            throw ImportError.notWritable("a file named \(folderName) is in the way")
+        }
+        do {
+            try fileManager.createDirectory(at: assets, withIntermediateDirectories: true)
+        } catch {
+            throw ImportError.notWritable(error.localizedDescription)
+        }
+
+        var candidate = name
+        var attempt = 0
+        while attempt < 10_000 {
+            let destination = assets.appendingPathComponent(candidate)
+            if let existing = fileManager.contents(atPath: destination.path) {
+                if existing == data { return Result(relativePath: "\(folderName)/\(candidate)", copied: false) }
+                candidate = uniqueName(for: name) { taken in
+                    guard let other = fileManager.contents(atPath: assets.appendingPathComponent(taken).path) else { return false }
+                    return other != data
+                }
+                attempt += 1
+                continue
+            }
+            do {
+                // Never over a file made in the meantime.
+                try data.write(to: destination, options: .withoutOverwriting)
+                return Result(relativePath: "\(folderName)/\(candidate)", copied: true)
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                attempt += 1
+                continue
+            } catch let error as CocoaError where error.code == .fileWriteNoPermission || error.code == .fileWriteVolumeReadOnly {
+                throw ImportError.notWritable(error.localizedDescription)
+            } catch {
+                throw ImportError.copyFailed(error.localizedDescription)
+            }
+        }
+        throw ImportError.copyFailed("no free name for \(name)")
+    }
 }

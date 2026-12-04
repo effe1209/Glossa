@@ -298,3 +298,193 @@ final class TypstImageInsertionFlowTests: XCTestCase {
         XCTAssertEqual(log2.told.count, 1)
     }
 }
+
+/// T6.1b: a picture pasted in the source.
+final class TypstPastedImageImportTests: XCTestCase {
+    private var doc: URL!
+    private let fm = FileManager.default
+    private let png = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+
+    override func setUpWithError() throws {
+        doc = fm.temporaryDirectory.appendingPathComponent("glossa-paste-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: doc, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: doc.path)
+        try? fm.removeItem(at: doc)
+    }
+
+    private func assets() -> [String] { ((try? fm.contentsOfDirectory(atPath: doc.appendingPathComponent("assets").path)) ?? []).sorted() }
+
+    func testThePastedNameHasTheTimeToTheSecond() {
+        let date = Date(timeIntervalSince1970: 0)
+        let name = TypstAssetImporter.pastedImageName(at: date)
+        XCTAssertTrue(name.hasPrefix("Pasted image 19"), name)
+        XCTAssertTrue(name.hasSuffix(".png"), name)
+        XCTAssertEqual(name.count, "Pasted image 19700101000000.png".count)
+    }
+
+    func testThePictureIsWrittenInAssetsAndItsPathSaid() throws {
+        let result = try TypstAssetImporter.importImageData(png, name: "Pasted image 1.png", documentDirectory: doc)
+        XCTAssertEqual(result, TypstAssetImporter.Result(relativePath: "assets/Pasted image 1.png", copied: true))
+        XCTAssertEqual(try Data(contentsOf: doc.appendingPathComponent("assets/Pasted image 1.png")), png)
+    }
+
+    func testTheSamePictureTwiceIsOneFile() throws {
+        _ = try TypstAssetImporter.importImageData(png, name: "p.png", documentDirectory: doc)
+        let again = try TypstAssetImporter.importImageData(png, name: "p.png", documentDirectory: doc)
+        XCTAssertEqual(again, TypstAssetImporter.Result(relativePath: "assets/p.png", copied: false))
+        XCTAssertEqual(assets(), ["p.png"])
+    }
+
+    func testADifferentPictureWithTheSameNameGetsANumber() throws {
+        _ = try TypstAssetImporter.importImageData(png, name: "p.png", documentDirectory: doc)
+        let other = Data([9, 9, 9])
+        let second = try TypstAssetImporter.importImageData(other, name: "p.png", documentDirectory: doc)
+        XCTAssertEqual(second.relativePath, "assets/p 2.png")
+        XCTAssertTrue(second.copied)
+        XCTAssertEqual(assets(), ["p 2.png", "p.png"])
+        XCTAssertEqual(try Data(contentsOf: doc.appendingPathComponent("assets/p.png")), png, "the first is not overwritten")
+        let third = try TypstAssetImporter.importImageData(other, name: "p.png", documentDirectory: doc)
+        XCTAssertEqual(third, TypstAssetImporter.Result(relativePath: "assets/p 2.png", copied: false), "the second again is the second")
+    }
+
+    func testAFileInTheWayOfAssetsIsNotWritable() throws {
+        try Data("x".utf8).write(to: doc.appendingPathComponent("assets"))
+        XCTAssertThrowsError(try TypstAssetImporter.importImageData(png, name: "p.png", documentDirectory: doc)) {
+            guard case TypstAssetImporter.ImportError.notWritable = $0 else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testAFolderThatCannotBeWrittenIsNotWritable() throws {
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: doc.path)
+        XCTAssertThrowsError(try TypstAssetImporter.importImageData(png, name: "p.png", documentDirectory: doc)) {
+            guard case TypstAssetImporter.ImportError.notWritable = $0 else { return XCTFail("\($0)") }
+        }
+    }
+}
+
+@MainActor
+final class TypstPasteFlowTests: XCTestCase {
+    private let document = URL(fileURLWithPath: "/work/book/main.typ")
+    private let folder = URL(fileURLWithPath: "/work/book", isDirectory: true)
+    private let bytes = Data([1, 2, 3])
+
+    private final class Log {
+        var told: [(String, String)] = []
+        var asked: [URL] = []
+        var files: [(URL, URL)] = []
+        var data: [(Data, String, URL)] = []
+    }
+
+    private func seams(_ log: Log, grant: URL? = nil,
+                       data: @escaping (Data, String, URL) throws -> TypstAssetImporter.Result = { _, name, _ in .init(relativePath: "assets/\(name)", copied: true) },
+                       file: @escaping (URL, URL) throws -> TypstAssetImporter.Result = { url, _ in .init(relativePath: "assets/\(url.lastPathComponent)", copied: true) })
+        -> TypstImageInsertion.Seams {
+        TypstImageInsertion.Seams(
+            requestFolderAccess: { log.asked.append($0); return grant },
+            tell: { log.told.append(($0, $1)) },
+            importer: { log.files.append(($0, $1)); return try file($0, $1) },
+            dataImporter: { log.data.append(($0, $1, $2)); return try data($0, $1, $2) },
+            pastedName: { "Pasted.png" })
+    }
+
+    func testAPastedPictureIsBroughtInAndInsertedAsAnImage() {
+        let log = Log()
+        let outcome = TypstImageInsertion.paste([.data(bytes)], documentURL: document, seams: seams(log))
+        XCTAssertEqual(outcome, .insert(TypstSnippets.image(path: "assets/Pasted.png")))
+        XCTAssertEqual(log.data.first?.0, bytes)
+        XCTAssertEqual(log.data.first?.1, "Pasted.png")
+        XCTAssertEqual(log.data.first?.2, folder)
+        XCTAssertTrue(log.told.isEmpty)
+    }
+
+    func testAPastedFileIsCopiedLikeAPickedOne() {
+        let log = Log()
+        let url = URL(fileURLWithPath: "/pics/cat.png")
+        let outcome = TypstImageInsertion.paste([.file(url)], documentURL: document, seams: seams(log))
+        XCTAssertEqual(outcome, .insert(TypstSnippets.image(path: "assets/cat.png")))
+        XCTAssertEqual(log.files.first?.0, url)
+        XCTAssertEqual(log.files.first?.1, folder)
+    }
+
+    func testSeveralFilesAreOneInsertionWithAnImageEach() {
+        let log = Log()
+        let urls = ["a.png", "b.jpg"].map { URL(fileURLWithPath: "/pics/\($0)") }
+        let outcome = TypstImageInsertion.paste(urls.map(TypstImageInsertion.Item.file), documentURL: document, seams: seams(log))
+        XCTAssertEqual(outcome, .insert(TypstSnippets.images(paths: ["assets/a.png", "assets/b.jpg"])))
+        guard case .insert(let snippet) = outcome else { return XCTFail() }
+        let text = snippet.expanded.text
+        XCTAssertEqual(text, "#image(\"assets/a.png\", width: 100%)\n\n#image(\"assets/b.jpg\", width: 100%)")
+        XCTAssertEqual(snippet.expanded.placeholders.count, 2)
+    }
+
+    func testAnUnsavedDocumentIsToldToSaveFirst() {
+        let log = Log()
+        XCTAssertEqual(TypstImageInsertion.paste([.data(bytes)], documentURL: nil, seams: seams(log)), .failed)
+        XCTAssertEqual(log.told.first?.0, "Save the document first")
+        XCTAssertTrue(log.data.isEmpty)
+    }
+
+    func testWhenTheSandboxRefusesTheFolderIsAskedOnceForTheWholePaste() {
+        let log = Log()
+        var allowed = false
+        let base = seams(log, grant: folder, file: { url, _ in
+            if !allowed { throw TypstAssetImporter.ImportError.notWritable("denied") }
+            return .init(relativePath: "assets/\(url.lastPathComponent)", copied: true)
+        })
+        var granting = base
+        granting.requestFolderAccess = { log.asked.append($0); allowed = true; return self.folder }
+        let outcome = TypstImageInsertion.paste(
+            [.file(URL(fileURLWithPath: "/p/a.png")), .file(URL(fileURLWithPath: "/p/b.png"))], documentURL: document, seams: granting)
+        XCTAssertEqual(outcome, .insert(TypstSnippets.images(paths: ["assets/a.png", "assets/b.png"])))
+        XCTAssertEqual(log.asked, [folder], "once, though two pictures were pasted")
+    }
+
+    func testARefusalAfterTheGrantIsNotAskedAgain() {
+        let log = Log()
+        var granted = false
+        var granting = seams(log, grant: folder, file: { url, _ in
+            if !granted || url.lastPathComponent == "b.png" { throw TypstAssetImporter.ImportError.notWritable("denied") }
+            return .init(relativePath: "assets/\(url.lastPathComponent)", copied: true)
+        })
+        granting.requestFolderAccess = { log.asked.append($0); granted = true; return self.folder }
+        let outcome = TypstImageInsertion.paste(
+            [.file(URL(fileURLWithPath: "/p/a.png")), .file(URL(fileURLWithPath: "/p/b.png"))], documentURL: document, seams: granting)
+        XCTAssertEqual(outcome, .failed, "the second picture still cannot be written")
+        XCTAssertEqual(log.asked.count, 1, "the reader is not asked a second time in one paste")
+    }
+
+    func testARefusedFolderFailsAndTellsWhy() {
+        let log = Log()
+        let outcome = TypstImageInsertion.paste([.data(bytes)], documentURL: document,
+                                                seams: seams(log, grant: nil, data: { _, _, _ in throw TypstAssetImporter.ImportError.notWritable("denied") }))
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(log.told.first?.0, "Couldn’t copy the image")
+    }
+
+    func testAFolderThatIsNotTheDocumentsIsRefused() {
+        let log = Log()
+        let outcome = TypstImageInsertion.paste([.data(bytes)], documentURL: document,
+                                                seams: seams(log, grant: URL(fileURLWithPath: "/elsewhere"),
+                                                             data: { _, _, _ in throw TypstAssetImporter.ImportError.notWritable("denied") }))
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(log.told.first?.0, "That is not the document’s folder")
+    }
+
+    func testAFailureOfTheCopyIsToldAndNothingIsInserted() {
+        let log = Log()
+        let outcome = TypstImageInsertion.paste([.data(bytes)], documentURL: document,
+                                                seams: seams(log, data: { _, _, _ in throw TypstAssetImporter.ImportError.copyFailed("disk full") }))
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertTrue(log.told.first?.1.contains("disk full") == true)
+        XCTAssertTrue(log.asked.isEmpty)
+    }
+
+    func testNothingToPasteDoesNothing() {
+        let log = Log()
+        XCTAssertEqual(TypstImageInsertion.paste([], documentURL: document, seams: seams(log)), .cancelled)
+        XCTAssertTrue(log.told.isEmpty)
+    }
+}

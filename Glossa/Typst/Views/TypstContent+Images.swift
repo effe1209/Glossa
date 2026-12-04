@@ -14,8 +14,31 @@ import UniformTypeIdentifiers
 extension TypstContent {
     /// Picks a picture and inserts it (or a figure around it) at the caret of the source.
     func insertImage(_ kind: TypstImageInsertion.Kind) {
-        let seams = TypstImageInsertion.Seams(
-            pickImage: { Self.pickImage() },
+        if case .insert(let snippet) = TypstImageInsertion.run(kind, documentURL: buffer.url, seams: imageSeams(pick: { Self.pickImage() })) {
+            insertSnippet(snippet)
+        }
+    }
+
+    /// A paste in the source: when the pasteboard holds pictures (files copied in Finder, or a picture with no file) they
+    /// are brought in next to the document and the `#image` that points at them goes in at the caret. Returns whether
+    /// it took the paste; false leaves it to the editor.
+    @discardableResult
+    func pasteImage(from pasteboard: NSPasteboard) -> Bool {
+        guard let pasted = TypstPasteboardImage.content(in: pasteboard) else { return false }
+        let items: [TypstImageInsertion.Item]
+        switch pasted {
+        case .files(let urls): items = urls.map(TypstImageInsertion.Item.file)
+        case .data(let data): items = [.data(data)]
+        }
+        if case .insert(let snippet) = TypstImageInsertion.paste(items, documentURL: buffer.url, seams: imageSeams()) {
+            insertSnippet(snippet)
+        }
+        return true
+    }
+
+    private func imageSeams(pick: @escaping () -> URL? = { nil }) -> TypstImageInsertion.Seams {
+        TypstImageInsertion.Seams(
+            pickImage: pick,
             requestFolderAccess: { [weak self] folder in
                 guard let granted = Self.pickFolder(startingAt: folder, purpose: "copy images into an assets folder next to this document") else { return nil }
                 self?.documentFolderAccess = MarkdownFileAccess(url: granted, requestSecurityScope: true)
@@ -23,9 +46,6 @@ extension TypstContent {
             },
             tell: { title, message in Self.alert(title, message) }
         )
-        if case .insert(let snippet) = TypstImageInsertion.run(kind, documentURL: buffer.url, seams: seams) {
-            insertSnippet(snippet)
-        }
     }
 
     private static func pickImage() -> URL? {

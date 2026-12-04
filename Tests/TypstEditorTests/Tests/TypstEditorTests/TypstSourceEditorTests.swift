@@ -250,4 +250,74 @@ final class TypstSourceEditorTests: XCTestCase {
         XCTAssertEqual(controller.textView?.selectedRange(), NSRange(location: 5, length: 0))
         XCTAssertEqual(buffer.cursorOffset, 5)
     }
+
+    // MARK: Pasting pictures (T6.1b)
+
+    /// Puts `text` on the general pasteboard for `body`, and gives the reader's clipboard back after.
+    private func withClipboard(_ text: String, _ body: () -> Void) {
+        let saved = NSPasteboard.general.pasteboardItems?.map { item in
+            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+        }
+        defer {
+            NSPasteboard.general.clearContents()
+            for item in saved ?? [] {
+                let restored = NSPasteboardItem()
+                for (type, data) in item { restored.setData(data, forType: type) }
+                NSPasteboard.general.writeObjects([restored])
+            }
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        body()
+    }
+
+    func testAPasteThePictureHookTakesIsNotPastedAsText() {
+        withClipboard("XY") {
+            let rig = Rig(text: "abc")
+            let view = rig.textView as! TypstSourceTextView
+            var asked = 0
+            view.pasteImage = { _ in asked += 1; return true }
+            view.setSelectedRange(NSRange(location: 3, length: 0))
+            view.paste(nil)
+            XCTAssertEqual(asked, 1)
+            XCTAssertEqual(view.string, "abc", "what the hook took is not pasted again as text")
+        }
+    }
+
+    func testAPasteTheHookLeavesIsPastedAsText() {
+        withClipboard("XY") {
+            let rig = Rig(text: "abc")
+            let view = rig.textView as! TypstSourceTextView
+            var asked = 0
+            view.pasteImage = { _ in asked += 1; return false }
+            view.setSelectedRange(NSRange(location: 3, length: 0))
+            view.paste(nil)
+            XCTAssertEqual(asked, 1)
+            XCTAssertEqual(view.string, "abcXY")
+        }
+    }
+
+    func testPasteIsEnabledForAPictureOnlyWhenThereIsAHook() {
+        let rig = Rig(text: "abc")
+        let view = rig.textView as! TypstSourceTextView
+        XCTAssertFalse(view.readablePasteboardTypes.contains(.png), "a plain text view reads only text")
+        view.pasteImage = { _ in true }
+        XCTAssertTrue(view.readablePasteboardTypes.contains(.png), "or Paste stays dimmed for a screenshot")
+        XCTAssertTrue(view.readablePasteboardTypes.contains(.tiff))
+        XCTAssertTrue(view.readablePasteboardTypes.count > 2, "and what it read before is still read: \(view.readablePasteboardTypes.map(\.rawValue))")
+    }
+
+    func testWithoutAHookAPasteIsAsUsual() {
+        let rig = Rig(text: "abc")
+        let view = rig.textView as! TypstSourceTextView
+        XCTAssertNil(view.pasteImage)
+    }
+
+    func testTheEditorGivesItsHookToTheView() {
+        let buffer = TypstBuffer(text: "", fidelity: .utf8LF)
+        let controller = TypstSourceEditorController(buffer: buffer)
+        controller.pasteImage = { _ in true }
+        _ = controller.makeScrollView()
+        XCTAssertNotNil((controller.textView as? TypstSourceTextView)?.pasteImage)
+    }
 }

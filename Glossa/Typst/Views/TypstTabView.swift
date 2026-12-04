@@ -139,7 +139,8 @@ struct TypstTabView: View {
                             find: content.find,
                             focusToken: sourceFocusToken,
                             completions: content.completionProvider,
-                            snippetPort: content.snippets
+                            snippetPort: content.snippets,
+                            pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false }
                         )
                         .id(ObjectIdentifier(content))
                         .frame(width: sourceWidth)

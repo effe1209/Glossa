@@ -37,6 +37,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     var snippetPort: TypstSnippetPort?
     /// What offers completions while typing, when the tab has one. Set before the view is made.
     var completionProvider: TypstCompletionProvider?
+    /// Takes a paste that holds pictures. Set before the view is made.
+    var pasteImage: ((NSPasteboard) -> Bool)?
     private var lastFocusToken = 0
 
     init(buffer: TypstBuffer) {
@@ -108,6 +110,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         find?.attach(self)
         if let source = textView as? TypstSourceTextView {
             snippetPort?.insert = { [weak source] snippet in source?.insertSnippet(snippet) }
+            source.pasteImage = pasteImage
         }
         return scrollView
     }
@@ -266,6 +269,8 @@ struct TypstSourceEditor: NSViewRepresentable {
     var completions: TypstCompletionProvider?
     /// Where menus insert snippets; the editor fills it while it is on screen.
     var snippetPort: TypstSnippetPort?
+    /// Takes a paste that holds pictures (see `TypstContent.pasteImage`).
+    var pasteImage: ((NSPasteboard) -> Bool)?
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
@@ -273,6 +278,7 @@ struct TypstSourceEditor: NSViewRepresentable {
         context.coordinator.find = find
         context.coordinator.completionProvider = completions
         context.coordinator.snippetPort = snippetPort
+        context.coordinator.pasteImage = pasteImage
         return context.coordinator.makeScrollView()
     }
 
