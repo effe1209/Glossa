@@ -73,7 +73,7 @@ struct PDFTabView: View {
 
     private var pinnedSidebarInset: CGFloat {
         guard showingOutline, isActive else { return 0 }
-        return DesignTokens.sidebarFootprint + (settingsManager.showNavigationRail ? NavigationRailView.laneWidth : 0)
+        return DesignTokens.sidebarFootprint + (railIsAvailable ? NavigationRailView.laneWidth : 0)
     }
 
     private var topChromeHeight: CGFloat {
