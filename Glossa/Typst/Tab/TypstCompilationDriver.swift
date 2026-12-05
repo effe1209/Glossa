@@ -21,15 +21,37 @@ struct TypstProjectLocation: Equatable, Sendable {
     var main: String
 }
 
-/// The one `TypstEngine` of the app. Creating it reads every font file, so it happens once, off the
-/// main thread, on the first compile.
+/// The `TypstEngine`s of the app. Creating one reads every font file, so it happens off the main thread and once: the default
+/// engine (the embedded fonts) is shared by every project, and a project with a `fonts` folder gets an engine that has those fonts
+/// too, kept while the folder stays as it is (a few at a time: each holds its fonts).
 actor TypstEngineProvider {
     static let shared = TypstEngineProvider()
+    static let keptProjectEngines = 3
+
     private var task: Task<TypstEngine, Error>?
+    private var projectTasks: [String: Task<TypstEngine, Error>] = [:]
+    private var order: [String] = []
 
     func engine() async throws -> TypstEngine {
         if task == nil { task = Task.detached(priority: .userInitiated) { try TypstEngine() } }
         do { return try await task!.value } catch { task = nil; throw error }
+    }
+
+    /// The engine for a project at `root`: with its `fonts` folder when it has one.
+    func engine(forProjectAt root: URL) async throws -> TypstEngine {
+        let located = await Task.detached(priority: .userInitiated) { () -> (URL, String)? in
+            guard let folder = TypstProjectFonts.folder(in: root) else { return nil }
+            return (folder, TypstProjectFonts.signature(of: folder))
+        }.value
+        guard let (folder, signature) = located else { return try await engine() }
+        let key = folder.path + "\n" + signature
+        if projectTasks[key] == nil {
+            projectTasks[key] = Task.detached(priority: .userInitiated) { try TypstEngine(config: TypstEngineConfig(fontDirectories: [folder])) }
+        }
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > Self.keptProjectEngines { projectTasks[order.removeFirst()] = nil }
+        do { return try await projectTasks[key]!.value } catch { projectTasks[key] = nil; order.removeAll { $0 == key }; throw error }
     }
 }
 
@@ -39,7 +61,7 @@ final class TypstCompilationDriver {
 
     /// The compiler the app uses: the shared engine's world over the project folder.
     nonisolated static let defaultCompilerFactory: CompilerFactory = { location in
-        let engine = try await TypstEngineProvider.shared.engine()
+        let engine = try await TypstEngineProvider.shared.engine(forProjectAt: location.root)
         return try engine.makeWorld(root: location.root, main: location.main)
     }
 
@@ -77,6 +99,11 @@ final class TypstCompilationDriver {
     /// Grows with every start, so a start that was overtaken (stop, restart) does nothing.
     private var epoch = 0
     private var generationFallback = 0
+    /// Each compiler counts its compilations from 1, and the preview and the problems list drop a result older than the one they
+    /// show. A compiler made again (a fonts folder changed, the tab lost track of the disk) therefore numbers from where the last
+    /// one stopped.
+    private var generationBase = 0
+    private var latestGeneration = 0
 
     /// Whether compiling has begun for this tab.
     private(set) var hasStarted = false
@@ -268,6 +295,7 @@ final class TypstCompilationDriver {
         if hasStarted { stopRunning() }
         hasStarted = true
         failure = nil
+        generationBase = max(latestGeneration, generationFallback)
         epoch += 1
         let mine = epoch
         let (stream, continuation) = AsyncStream.makeStream(of: Command.self, bufferingPolicy: .unbounded)
@@ -339,13 +367,14 @@ final class TypstCompilationDriver {
     }
 
     private func apply(_ result: TypstCompileResult) async {
+        let generation = generationBase + Int(clamping: result.generation)
+        latestGeneration = max(latestGeneration, generation)
         guard let output = result.output else {
             if let error = result.error { logger.error("Typst compile failed: \(error.localizedDescription)") }
-            preview.markFailed(errorCount: 0, generation: Int(clamping: result.generation))
+            preview.markFailed(errorCount: 0, generation: generation)
             return
         }
-        diagnostics.update(with: output)
-        let generation = Int(clamping: output.generation)
+        diagnostics.update(diagnostics: output.diagnostics, generation: UInt64(generation))
         if let pdf = output.pdf {
             await preview.show(pdf: pdf, generation: generation)
         } else {

@@ -327,7 +327,9 @@ final class TypstContent {
             return
         }
         folderChanges += 1
-        compilation?.filesChangedOnDisk(batch.rescan ? nil : batch.paths)
+        // A change in the fonts folder needs a new compiler: the fonts of an engine are fixed when it is made.
+        let fontsChanged = batch.paths.contains(where: TypstProjectFonts.isFontsPath)
+        compilation?.filesChangedOnDisk(batch.rescan || fontsChanged ? nil : batch.paths)
         await checkOpenFiles(batch.rescan ? nil : Set(batch.paths))
     }
 

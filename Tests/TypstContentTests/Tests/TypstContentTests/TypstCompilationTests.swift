@@ -1196,6 +1196,47 @@ final class TypstProjectDiskTests: XCTestCase {
         content.cleanup()
     }
 
+    func testACompilerMadeAgainShowsItsResultsAfterTheOnesAlreadyShown() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        for _ in 0..<3 {
+            let before = factory.compiler.compiles
+            content.compilation?.request(.manual)
+            await eventually { factory.compiler.compiles > before }
+        }
+        await eventually { content.diagnostics.generation >= 4 }
+        let shown = content.diagnostics.generation
+        // The new compiler counts from 1 again; its first result must still replace what is shown.
+        content.compilation?.filesChangedOnDisk(nil)
+        await eventually { factory.locations.count == 2 }
+        await eventually { content.diagnostics.generation > shown }
+        content.cleanup()
+    }
+
+    func testAChangeInTheFontsFolderMakesTheCompilerAgain() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        await content.folderChanged(TypstFileWatcher.Batch(paths: ["fonts/Body.ttf"], rootGone: false, rescan: false))
+        await eventually { factory.locations.count == 2 }
+        XCTAssertTrue(factory.compiler.invalidated.isEmpty, "the compiler is made again rather than told about a file")
+        content.cleanup()
+    }
+
+    func testAChangeOutsideTheFontsFolderKeepsTheCompiler() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        await content.folderChanged(TypstFileWatcher.Batch(paths: ["fonts2/Body.ttf", "chapters/fonts"], rootGone: false, rescan: false))
+        await eventually { factory.compiler.invalidated.contains("fonts2/Body.ttf") }
+        XCTAssertEqual(factory.locations.count, 1)
+        content.cleanup()
+    }
+
     // What reaches the compiler
 
     func testAChangedFileIsForgottenByTheCompiler() async throws {

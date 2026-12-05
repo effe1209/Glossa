@@ -61,6 +61,7 @@ It is meant for people who work from documents: you read a paper, mark the passa
 - **Zoom and position**: the preview has zoom controls and keeps your page and position across updates.
 - **Files of a project**: in a folder opened as a project, the explorer makes, renames, copies and trashes files, and you move a file or folder by dragging it onto another folder. When a rename or a move would leave paths in other files pointing nowhere (`include`, `import`, `image(...)`, `read(...)`, `bibliography(...)` and the like), Glossa lists them first and updates them if you agree: files that are open change in the editor and can be undone with ⌘Z.
 - **Pictures and missing files**: drop pictures on the source to copy them into `assets` and insert `#image` where you dropped them, or on a folder of the explorer to copy them there. When a file the document reads is missing, the problems bar offers Locate…: pick the file and the path is corrected (a file from outside the project is copied into `assets` first); ⌘Z takes the change back.
+- **Project fonts**: font files (`.ttf`, `.otf`, `.ttc`, `.otc`) in a `fonts` folder at the root of a project are available to its document, so it looks the same on every machine. Adding, replacing or removing one updates the preview without reopening the project.
 - **New and saved files**: New Typst on the start screen or File ▸ New Typst Document opens an empty document; Save and Save As work as for Markdown, and your Typst tabs reopen on relaunch, each where you left off.
 
 ### Markup tools and palettes
