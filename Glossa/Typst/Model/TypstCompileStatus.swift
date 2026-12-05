@@ -12,6 +12,8 @@ enum TypstCompileStatus: Equatable {
     /// Nothing has compiled yet.
     case idle
     case compiling
+    /// Compiling, and `count` packages are being fetched first.
+    case downloading(count: Int)
     /// The preview is current and nothing is wrong.
     case upToDate
     /// The preview is current; `count` warnings.
@@ -19,9 +21,9 @@ enum TypstCompileStatus: Equatable {
     /// The newest compilation failed; `count` errors (0 when the result could not be read).
     case failed(errorCount: Int)
 
-    static func make(isCompiling: Bool, preview: TypstPreviewCoordinator.State,
+    static func make(isCompiling: Bool, downloading: Int = 0, preview: TypstPreviewCoordinator.State,
                      errorCount: Int, warningCount: Int) -> TypstCompileStatus {
-        if isCompiling { return .compiling }
+        if isCompiling { return downloading > 0 ? .downloading(count: downloading) : .compiling }
         switch preview {
         case .empty:
             return errorCount > 0 ? .failed(errorCount: errorCount) : .idle
@@ -37,6 +39,7 @@ enum TypstCompileStatus: Equatable {
         switch self {
         case .idle: "Not compiled"
         case .compiling: "Compiling…"
+        case .downloading(let count): count == 1 ? "Downloading package…" : "Downloading \(count) packages…"
         case .upToDate: "Up to date"
         case .warnings(let count): count == 1 ? "1 warning" : "\(count) warnings"
         case .failed(let count): count == 0 ? "Failed" : (count == 1 ? "1 error" : "\(count) errors")
@@ -47,6 +50,7 @@ enum TypstCompileStatus: Equatable {
         switch self {
         case .idle: "circle"
         case .compiling: "arrow.triangle.2.circlepath"
+        case .downloading: "arrow.down.circle"
         case .upToDate: "checkmark.circle.fill"
         case .warnings: "exclamationmark.triangle.fill"
         case .failed: "xmark.octagon.fill"

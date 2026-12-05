@@ -1238,6 +1238,68 @@ final class TypstProjectDiskTests: XCTestCase {
         XCTAssertEqual(factory.locations.count, 1)
     }
 
+    private func projectFetching(factory: Factory, cache: URL, network: Bool = true, source: String) throws -> TypstContent {
+        try Data(source.utf8).write(to: box.url.appendingPathComponent("main.typ"))
+        let environment = TypstPackageEnvironment(cacheDirectory: cache, localDirectory: nil, allowsNetwork: network)
+        let content = TypstContent(buffer: try TypstBuffer(contentsOf: box.url.appendingPathComponent("main.typ")),
+                                   makeCompiler: factory.make, compileConfig: slowDebounce, packageEnvironment: { environment })
+        content.attachProject(root: box.url, main: "main.typ")
+        return content
+    }
+
+    func testWhileACompilationFetchesAPackageTheStatusSaysSoAndThenItDoesNot() async throws {
+        let factory = Factory()
+        factory.compiler.delay = 0.6
+        let cache = box.url.appendingPathComponent("cache")
+        let content = try projectFetching(factory: factory, cache: cache, source: "#import \"@preview/oxifmt:0.2.1\": strfmt\n")
+        content.beginCompiling()
+        await eventually { content.downloadingPackages == ["@preview/oxifmt:0.2.1"] }
+        XCTAssertEqual(content.status, .downloading(count: 1))
+        await eventually { !content.isCompiling }
+        XCTAssertEqual(content.downloadingPackages, [])
+        XCTAssertNotEqual(content.status, .downloading(count: 1))
+        content.cleanup()
+    }
+
+    func testAPackageAlreadyKeptIsNotAnnounced() async throws {
+        let factory = Factory()
+        factory.compiler.delay = 0.4
+        let cache = box.url.appendingPathComponent("cache")
+        try FileManager.default.createDirectory(at: cache.appendingPathComponent("preview/oxifmt/0.2.1"), withIntermediateDirectories: true)
+        let content = try projectFetching(factory: factory, cache: cache, source: "#import \"@preview/oxifmt:0.2.1\": strfmt\n")
+        content.beginCompiling()
+        await eventually { content.isCompiling }
+        XCTAssertEqual(content.downloadingPackages, [])
+        XCTAssertEqual(content.status, .compiling)
+        await eventually { !content.isCompiling }
+        content.cleanup()
+    }
+
+    func testWithDownloadsOffNothingIsAnnounced() async throws {
+        let factory = Factory()
+        factory.compiler.delay = 0.4
+        let content = try projectFetching(factory: factory, cache: box.url.appendingPathComponent("cache"), network: false,
+                                          source: "#import \"@preview/oxifmt:0.2.1\": strfmt\n")
+        content.beginCompiling()
+        await eventually { content.isCompiling }
+        XCTAssertEqual(content.downloadingPackages, [])
+        await eventually { !content.isCompiling }
+        content.cleanup()
+    }
+
+    func testAPackageImportedFromAnotherOpenFileIsAnnouncedToo() async throws {
+        let factory = Factory()
+        factory.compiler.delay = 0.6
+        let cache = box.url.appendingPathComponent("cache")
+        let content = try projectFetching(factory: factory, cache: cache, source: "#include \"chapters/a.typ\"\n")
+        content.showFile("chapters/a.typ")
+        content.activeBuffer.replaceText("#import \"@preview/other:1.0.0\"\n")
+        content.beginCompiling()
+        await eventually { content.downloadingPackages == ["@preview/other:1.0.0"] }
+        await eventually { !content.isCompiling }
+        content.cleanup()
+    }
+
     func testAddingAFontFolderMakesTheCompilerAgain() async throws {
         let factory = Factory()
         let content = try project(factory: factory)

@@ -130,6 +130,8 @@ final class TypstContent {
 
     /// Whether a compilation is running.
     var isCompiling = false
+    /// The packages the running compilation is fetching (see `TypstPendingPackages`); empty when it is not downloading.
+    var downloadingPackages: [String] = []
     /// What "Compile now" does; nil leaves the button off.
     var compileHandler: (@MainActor () -> Void)?
     var canCompile: Bool { compileHandler != nil }
@@ -142,7 +144,7 @@ final class TypstContent {
 
     /// How the last compilation went, from what the tab holds.
     var status: TypstCompileStatus {
-        TypstCompileStatus.make(isCompiling: isCompiling, preview: preview.state,
+        TypstCompileStatus.make(isCompiling: isCompiling, downloading: downloadingPackages.count, preview: preview.state,
                                 errorCount: diagnostics.errorCount, warningCount: diagnostics.warningCount)
     }
 
@@ -241,7 +243,8 @@ final class TypstContent {
     init(buffer: TypstBuffer? = nil, fileAccess: MarkdownFileAccess? = nil,
          makeCompiler: @escaping TypstCompilationDriver.CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
          compileConfig: TypstCompileServiceConfig = TypstCompileServiceConfig(),
-         evictCompilerCache: @escaping () -> Void = { TypstEngine.evict(maxAge: 0) }) {
+         evictCompilerCache: @escaping () -> Void = { TypstEngine.evict(maxAge: 0) },
+         packageEnvironment: @escaping () -> TypstPackageEnvironment = { .standard() }) {
         let buffer = buffer ?? TypstBuffer()
         self.buffer = buffer
         self.fileAccess = fileAccess
@@ -251,7 +254,9 @@ final class TypstContent {
         let driver = TypstCompilationDriver(buffer: buffer, preview: preview, diagnostics: diagnostics,
                                             makeCompiler: makeCompiler, config: compileConfig,
                                             evictCompilerCache: evictCompilerCache,
-                                            setCompiling: { [weak self] in self?.isCompiling = $0 })
+                                            setCompiling: { [weak self] in self?.isCompiling = $0 },
+                                            setDownloading: { [weak self] in self?.downloadingPackages = $0 },
+                                            packageEnvironment: packageEnvironment)
         compilation = driver
         compileHandler = { [weak driver] in driver?.request(.manual) }
         preview.onSourceClick = { [weak self] page, x, y in self?.jumpToSource(page: page, x: x, y: y) }

@@ -35,6 +35,18 @@ final class TypstCompileStatusTests: XCTestCase {
         }
     }
 
+    func testCompilingWhileFetchingPackagesSaysSo() {
+        XCTAssertEqual(TypstCompileStatus.make(isCompiling: true, downloading: 2, preview: .current, errorCount: 0, warningCount: 0),
+                       .downloading(count: 2))
+        XCTAssertEqual(TypstCompileStatus.make(isCompiling: true, downloading: 0, preview: .current, errorCount: 0, warningCount: 0),
+                       .compiling)
+        XCTAssertEqual(TypstCompileStatus.make(isCompiling: false, downloading: 2, preview: .current, errorCount: 0, warningCount: 0),
+                       .upToDate, "nothing is running any more")
+        XCTAssertEqual(TypstCompileStatus.downloading(count: 1).title, "Downloading package…")
+        XCTAssertEqual(TypstCompileStatus.downloading(count: 3).title, "Downloading 3 packages…")
+        XCTAssertNotEqual(TypstCompileStatus.downloading(count: 1).symbol, TypstCompileStatus.compiling.symbol)
+    }
+
     func testACurrentPreviewWithNoProblemsIsUpToDate() {
         XCTAssertEqual(make(.current), .upToDate)
     }

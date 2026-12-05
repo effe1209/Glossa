@@ -101,6 +101,8 @@ final class TypstCompilationDriver {
     private let makeCompiler: CompilerFactory
     private let config: TypstCompileServiceConfig
     private let setCompiling: (Bool) -> Void
+    private let setDownloading: ([String]) -> Void
+    private let packageEnvironment: () -> TypstPackageEnvironment
     private let evictCompilerCache: () -> Void
     private let logger = Logger(subsystem: "com.pageflow", category: "TypstCompilation")
 
@@ -129,7 +131,9 @@ final class TypstCompilationDriver {
          makeCompiler: @escaping CompilerFactory = TypstCompilationDriver.defaultCompilerFactory,
          config: TypstCompileServiceConfig = TypstCompileServiceConfig(),
          evictCompilerCache: @escaping () -> Void = { TypstEngine.evict(maxAge: 0) },
-         setCompiling: @escaping (Bool) -> Void) {
+         setCompiling: @escaping (Bool) -> Void,
+         setDownloading: @escaping ([String]) -> Void = { _ in },
+         packageEnvironment: @escaping () -> TypstPackageEnvironment = { .standard() }) {
         self.evictCompilerCache = evictCompilerCache
         self.buffer = buffer
         self.activeBuffer = buffer
@@ -138,6 +142,8 @@ final class TypstCompilationDriver {
         self.makeCompiler = makeCompiler
         self.config = config
         self.setCompiling = setCompiling
+        self.setDownloading = setDownloading
+        self.packageEnvironment = packageEnvironment
         packageSettingsObservers = [TypstPackageEnvironment.changedNotification, TypstUserFontFolders.changedNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.packageSettingsChanged() }
@@ -368,6 +374,7 @@ final class TypstCompilationDriver {
     private func fail(_ error: Error) {
         logger.error("Typst compiler unavailable: \(error.localizedDescription)")
         failure = error.localizedDescription
+        setDownloading([])
         setCompiling(false)
         generationFallback += 1
         preview.markFailed(errorCount: 0, generation: generationFallback)
@@ -381,11 +388,14 @@ final class TypstCompilationDriver {
             switch event {
             case .started:
                 setCompiling(true)
+                setDownloading(TypstPendingPackages.missing(
+                    in: [buffer.text, activeBuffer.text] + otherOverlays().map(\.text), environment: packageEnvironment()))
             case .slow:
                 break
             case .finished(let result):
                 // A newer compilation is already on its way: its result will replace this one.
                 guard result.isLatest else { continue }
+                setDownloading([])
                 setCompiling(false)
                 await apply(result)
             }
@@ -421,6 +431,7 @@ final class TypstCompilationDriver {
             self.service = nil
             Task.detached { await service.shutdownAndWait() }
         }
+        setDownloading([])
         setCompiling(false)
     }
 

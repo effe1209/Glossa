@@ -53,7 +53,7 @@ struct TypstToolbar: View {
         case .failed: .red
         case .warnings: .yellow
         case .upToDate: .green
-        case .idle, .compiling: .secondary
+        case .idle, .compiling, .downloading: .secondary
         }
     }
 }
