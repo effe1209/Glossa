@@ -38,6 +38,8 @@ struct TypstFileNode: Identifiable, Equatable, Sendable {
     var isExpandable: Bool { kind == .folder && link == .none }
     /// Whether the file can be opened in the editor (a Typst file or other text, and reachable inside the project).
     var isEditable: Bool { (kind == .typst || kind == .bibliography || kind == .data || kind == .text) && link != .outside && link != .broken }
+    /// Whether the file is a picture the explorer can show (reachable inside the project).
+    var isViewableImage: Bool { kind == .image && link != .outside && link != .broken }
     var isTypst: Bool { kind == .typst }
 
     /// The kind of a file by its extension.

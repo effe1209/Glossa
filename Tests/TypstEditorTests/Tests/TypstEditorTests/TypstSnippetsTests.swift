@@ -57,35 +57,35 @@ final class TypstSnippetsTests: XCTestCase {
     func testTheTableHasTheChosenShape() {
         let table = TypstSnippets.table(rows: 3, columns: 2)
         let text = table.expanded.text
-        XCTAssertTrue(text.hasPrefix("#table(\n  columns: 2,"))
-        XCTAssertEqual(text.components(separatedBy: "\n").filter { $0.hasPrefix("  [") }.count, 3, "rows of content")
+        XCTAssertTrue(text.hasPrefix("#figure(\n  table(\n    columns: 2,"))
+        XCTAssertEqual(text.components(separatedBy: "\n").filter { $0.hasPrefix("    [") }.count, 3, "rows of content")
         XCTAssertEqual(text.components(separatedBy: "table.header(").count - 1, 1)
         XCTAssertTrue(text.contains("[Header 1], [Header 2]"))
         let bare = TypstSnippets.table(rows: 1, columns: 3, header: false).expanded.text
         XCTAssertFalse(bare.contains("table.header"))
-        XCTAssertEqual(bare.components(separatedBy: "[").count - 1, 3)
-        XCTAssertEqual(table.expanded.placeholders.count, 2 + 3 * 2, "header names and every empty cell, in reading order")
+        XCTAssertEqual(bare.components(separatedBy: "[").count - 1, 4, "three cells and the caption")
+        XCTAssertEqual(table.expanded.placeholders.count, 2 + 3 * 2 + 1, "header names, every empty cell and the caption, in reading order")
         XCTAssertEqual(table.expanded.placeholders.first.map { (text as NSString).substring(with: $0) }, "Header 1")
     }
 
     func testSizesAreClamped() {
         XCTAssertEqual(TypstSnippets.table(rows: 0, columns: -3).expanded.text.components(separatedBy: "columns: 1").count, 2)
         XCTAssertTrue(TypstSnippets.table(rows: 99, columns: 99).expanded.text.contains("columns: 20,"))
-        XCTAssertEqual(TypstSnippets.heading(level: 0).expanded.text, "= Title")
-        XCTAssertEqual(TypstSnippets.heading(level: 9).expanded.text, "====== Title")
+        XCTAssertEqual(TypstSnippets.heading(level: 0).expanded.text, "#heading(level: 1, numbering: \"1.\")[Title]")
+        XCTAssertEqual(TypstSnippets.heading(level: 9).expanded.text, "#heading(level: 6, numbering: \"1.\")[Title]")
         XCTAssertEqual(TypstSnippets.heading(level: 3).trigger, "h3")
     }
 
     func testThePlaceholderOfAHeadingIsItsTitle() {
         let (text, placeholders) = TypstSnippets.heading(level: 2).expanded
-        XCTAssertEqual(text, "== Title")
-        XCTAssertEqual(placeholders, [NSRange(location: 3, length: 5)])
+        XCTAssertEqual(text, "#heading(level: 2, numbering: \"1.\")[Title]")
+        XCTAssertEqual(placeholders, [NSRange(location: 36, length: 5)])
     }
 
     func testAnImagePathIsEscapedAndLeftUnreadAsAPlaceholder() {
-        XCTAssertEqual(TypstSnippets.image(path: "a\"b\\c.png").expanded.text, "#image(\"a\\\"b\\\\c.png\", width: 100%)")
+        XCTAssertEqual(TypstSnippets.image(path: "a\"b\\c.png").expanded.text, "#align(center)[\n  #image(\"a\\\"b\\\\c.png\", width: 50%)\n]")
         let tricky = TypstSnippets.image(path: "dir/${x}.png").expanded
-        XCTAssertEqual(tricky.text, "#image(\"dir/\\u{24}{x}.png\", width: 100%)")
+        XCTAssertEqual(tricky.text, "#align(center)[\n  #image(\"dir/\\u{24}{x}.png\", width: 50%)\n]")
         XCTAssertEqual(tricky.placeholders.count, 1, "only the width is a placeholder")
         let defaulted = TypstSnippets.image().expanded
         XCTAssertEqual(defaulted.placeholders.first.map { (defaulted.text as NSString).substring(with: $0) }, "assets/image.png",

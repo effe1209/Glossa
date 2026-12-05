@@ -175,6 +175,7 @@ final class TypstSnippetInViewTests: XCTestCase {
         rig.textView.insertTab(nil); XCTAssertEqual(rig.selected(), "Header 2")
         rig.textView.insertTab(nil); XCTAssertEqual(rig.selection.length, 0, "an empty cell is a place for the caret")
         rig.textView.insertTab(nil); XCTAssertEqual(rig.selection.length, 0)
+        rig.textView.insertTab(nil); XCTAssertEqual(rig.selected(), "Caption")
         let end = (rig.text as NSString).length
         rig.textView.insertTab(nil)
         XCTAssertEqual(rig.selection, NSRange(location: end, length: 0), "past the last placeholder the caret goes to the end")
@@ -206,13 +207,13 @@ final class TypstSnippetInViewTests: XCTestCase {
         rig.insert(TypstSnippets.heading(level: 1))
         XCTAssertEqual(rig.selected(), "Title")
         rig.type("(")
-        XCTAssertEqual(rig.text, "= (", "not `= (Title)`")
+        XCTAssertEqual(rig.text, "#heading(level: 1, numbering: \"1.\")[(]", "not the title kept inside brackets")
     }
 
     func testTheInsertionIsOneUndoStepAndEndsTheWalk() {
         let rig = Rig(text: "x", caret: 1)
         rig.insert(TypstSnippets.heading(level: 2))
-        XCTAssertEqual(rig.text, "x== Title")
+        XCTAssertEqual(rig.text, "x#heading(level: 2, numbering: \"1.\")[Title]")
         XCTAssertNotNil(rig.textView.snippetSession)
         rig.buffer.undo.manager.undo()
         XCTAssertEqual(rig.text, "x")

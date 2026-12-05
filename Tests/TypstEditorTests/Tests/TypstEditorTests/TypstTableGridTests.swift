@@ -69,12 +69,12 @@ final class TypstTableGridTests: XCTestCase {
         var grid = TypstTableGrid()
         grid.hover(column: 4, row: 3)
         let text = grid.snippet.expanded.text
-        XCTAssertTrue(text.hasPrefix("#table(\n  columns: 4,"))
+        XCTAssertTrue(text.hasPrefix("#figure(\n  table(\n    columns: 4,"))
         XCTAssertTrue(text.contains("table.header("))
-        XCTAssertEqual(text.components(separatedBy: "\n").filter { $0.hasPrefix("  [") }.count, 3)
+        XCTAssertEqual(text.components(separatedBy: "\n").filter { $0.hasPrefix("    [") }.count, 3)
         grid.includesHeader = false
         XCTAssertFalse(grid.snippet.expanded.text.contains("table.header("))
         grid.setRows(9)
-        XCTAssertEqual(grid.snippet.expanded.text.components(separatedBy: "\n").filter { $0.hasPrefix("  [") }.count, 9)
+        XCTAssertEqual(grid.snippet.expanded.text.components(separatedBy: "\n").filter { $0.hasPrefix("    [") }.count, 9)
     }
 }

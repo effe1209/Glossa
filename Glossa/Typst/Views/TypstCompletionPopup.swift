@@ -40,6 +40,20 @@ final class TypstCompletionPopupView: NSView {
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // The popup sits inside the text view, which asks for the text cursor over its whole area: here the pointer is the
+    // arrow, set by a cursor rect and, since the text view also sets its cursor as the mouse moves, by a tracking area.
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
+
     func update(_ model: TypstCompletionModel) {
         self.model = model
         setFrameSize(Self.size(for: model))

@@ -92,6 +92,19 @@ final class TypstFileTreeTests: XCTestCase {
         XCTAssertFalse(up.isExpandable)
     }
 
+    func testOnlyAPictureInsideTheProjectCanBeShown() throws {
+        try make(["b.png", "a.typ", "dir/"])
+        try Data("x".utf8).write(to: outside.appendingPathComponent("o.png"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("o.png"), withDestinationURL: outside.appendingPathComponent("o.png"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("gone.png"), withDestinationURL: outside.appendingPathComponent("none.png"))
+        let nodes = Dictionary(uniqueKeysWithValues: TypstFileTree.children(of: "", in: root).map { ($0.name, $0) })
+        XCTAssertTrue(nodes["b.png"]!.isViewableImage)
+        XCTAssertFalse(nodes["a.typ"]!.isViewableImage)
+        XCTAssertFalse(nodes["dir"]!.isViewableImage)
+        XCTAssertFalse(nodes["o.png"]!.isViewableImage, "a link out of the project")
+        XCTAssertFalse(nodes["gone.png"]!.isViewableImage, "a link to nothing")
+    }
+
     func testLinkOutOfTheProjectIsMarkedAndCannotBeOpened() throws {
         try Data("x".utf8).write(to: outside.appendingPathComponent("o.typ"))
         try fm.createSymbolicLink(at: root.appendingPathComponent("o.typ"), withDestinationURL: outside.appendingPathComponent("o.typ"))

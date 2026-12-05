@@ -53,37 +53,43 @@ enum TypstSnippets {
         let rows = clamp(rows, to: tableLimits)
         let columns = clamp(columns, to: tableLimits)
         func line(_ cell: (Int) -> String) -> String {
-            "  " + (1...columns).map { "[\(cell($0))]" }.joined(separator: ", ") + ","
+            "    " + (1...columns).map { "[\(cell($0))]" }.joined(separator: ", ") + ","
         }
-        var lines = ["#table(", "  columns: \(columns),"]
-        if header { lines.append("  table.header(" + (1...columns).map { "[${Header \($0)}]" }.joined(separator: ", ") + "),") }
+        // A figure, so the table is numbered and has a caption to write (or to take out with the figure).
+        var lines = ["#figure(", "  table(", "    columns: \(columns),"]
+        if header { lines.append("    table.header(" + (1...columns).map { "[${Header \($0)}]" }.joined(separator: ", ") + "),") }
         for _ in 1...rows { lines.append(line { _ in "${}" }) }
-        lines.append(")")
-        return TypstSnippet(id: "table", title: "Table", detail: "A table of \(rows) × \(columns)\(header ? " with a header row" : "").",
+        lines += ["  ),", "  caption: [${Caption}],", ")"]
+        return TypstSnippet(id: "table", title: "Table", detail: "A table of \(rows) × \(columns)\(header ? " with a header row" : "") and a caption.",
                             category: .content, trigger: "tab", template: lines.joined(separator: "\n"), placement: .block)
     }
 
     /// A heading of `level` (1 is the largest).
     static func heading(level: Int) -> TypstSnippet {
         let level = clamp(level, to: headingLevels)
-        return TypstSnippet(id: "heading\(level)", title: "Heading \(level)", detail: "A level \(level) heading.",
+        return TypstSnippet(id: "heading\(level)", title: "Heading \(level)", detail: "A level \(level) heading, numbered.",
                             category: .structure, trigger: "h\(level)",
-                            template: String(repeating: "=", count: level) + " ${Title}",
+                            template: "#heading(level: \(level), numbering: \"1.\")[${Title}]",
                             placement: .block, selectionPlaceholder: 0)
     }
 
     /// A picture at `path` (relative to the file), or at the default place.
     static func image(path: String? = nil) -> TypstSnippet {
-        TypstSnippet(id: "image", title: "Image", detail: "A picture from a file, scaled to the text width.",
+        TypstSnippet(id: "image", title: "Image", detail: "A picture from a file, centered on the page.",
                      category: .content, trigger: "img",
-                     template: "#image(\"\(quoted(path))\", width: ${100%})")
+                     template: centeredImage(quoted(path)), placement: .block)
+    }
+
+    /// A picture centered on the page, at half the width: a block the reader can move or resize.
+    private static func centeredImage(_ path: String) -> String {
+        "#align(center)[\n  #image(\"\(path)\", width: ${50%})\n]"
     }
 
     /// Several pictures, one `#image` on a line of its own each.
     static func images(paths: [String]) -> TypstSnippet {
         TypstSnippet(id: "images", title: "Images", detail: "Several pictures, one after the other.",
                      category: .content, trigger: "",
-                     template: paths.map { "#image(\"\(quoted($0))\", width: ${100%})" }.joined(separator: "\n\n"),
+                     template: paths.map { centeredImage(quoted($0)) }.joined(separator: "\n\n"),
                      placement: .block)
     }
 

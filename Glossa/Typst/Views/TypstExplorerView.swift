@@ -95,7 +95,7 @@ struct TypstExplorerView: View {
                 ForEach(rows, id: \.node.id) { row in
                     TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
                                      isMain: row.node.path == mainFile, isActive: row.node.path == activeFile,
-                                     badge: badges[row.node.path]) {
+                                     badge: badges[row.node.path], imageURL: row.node.isViewableImage ? model.root.appendingPathComponent(row.node.path) : nil) {
                         if row.node.isExpandable { model.toggle(row.node) } else if row.node.isEditable { onOpen(row.node.path) }
                     }
                 }
@@ -114,7 +114,11 @@ private struct TypstExplorerRow: View {
     let isMain: Bool
     var isActive = false
     let badge: TypstFileTree.Badge?
+    /// Where the picture is, for a picture the row can show.
+    var imageURL: URL?
     let toggle: () -> Void
+
+    @State private var showsImage = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -148,7 +152,10 @@ private struct TypstExplorerRow: View {
         .padding(.vertical, 3)
         .background(isActive ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
-        .onTapGesture(perform: toggle)
+        .onTapGesture { if imageURL != nil { showsImage.toggle() } else { toggle() } }
+        .popover(isPresented: $showsImage, arrowEdge: .trailing) {
+            if let imageURL { TypstImagePreview(url: imageURL, name: node.name) }
+        }
         .help(Self.tooltip(for: node))
     }
 
@@ -189,5 +196,30 @@ extension TypstExplorerView {
             perFile[file] = badge
         }
         return TypstFileTree.badges(files: perFile)
+    }
+}
+
+/// A picture of the project, shown beside its row in the explorer.
+private struct TypstImagePreview: View {
+    let url: URL
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let image = NSImage(contentsOf: url) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 360, maxHeight: 360)
+                Text("\(name) · \(Int(image.size.width)) × \(Int(image.size.height))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("“\(name)” can’t be shown.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(minWidth: 160)
     }
 }

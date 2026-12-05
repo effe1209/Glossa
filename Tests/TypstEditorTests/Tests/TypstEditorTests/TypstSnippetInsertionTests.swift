@@ -35,25 +35,25 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
 
     func testABlockStartsOnItsOwnLineWhenThereIsTextBefore() {
         let (text, ph) = apply(TypstSnippets.heading(level: 2), to: "Intro|")
-        XCTAssertEqual(text, "Intro\n== Title")
+        XCTAssertEqual(text, "Intro\n#heading(level: 2, numbering: \"1.\")[Title]")
         XCTAssertEqual(slices(text, ph), ["Title"])
     }
 
     func testABlockOnAnEmptyLineAddsNoLineBreaks() {
-        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "text\n|\nmore").text, "text\n= Title\nmore")
-        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|").text, "= Title")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "text\n|\nmore").text, "text\n#heading(level: 1, numbering: \"1.\")[Title]\nmore")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|").text, "#heading(level: 1, numbering: \"1.\")[Title]")
     }
 
     func testABlockWithTextAfterTheCaretEndsItsLine() {
-        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|rest").text, "= Title\nrest")
-        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "ab|cd").text, "ab\n= Title\ncd")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "|rest").text, "#heading(level: 1, numbering: \"1.\")[Title]\nrest")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "ab|cd").text, "ab\n#heading(level: 1, numbering: \"1.\")[Title]\ncd")
     }
 
     func testLinesAfterTheFirstKeepTheIndentation() {
         let (text, ph) = apply(TypstSnippets.table(rows: 1, columns: 2, header: false), to: "  |")
-        XCTAssertEqual(text, "  #table(\n    columns: 2,\n    [], [],\n  )")
-        XCTAssertEqual(ph.count, 2)
-        XCTAssertEqual(slices(text, ph), ["", ""])
+        XCTAssertEqual(text, "  #figure(\n    table(\n      columns: 2,\n      [], [],\n    ),\n    caption: [Caption],\n  )")
+        XCTAssertEqual(ph.count, 3)
+        XCTAssertEqual(slices(text, ph), ["", "", "Caption"])
         XCTAssertEqual(ph[0].location, (text as NSString).range(of: "[], []").location + 1, "inside the first cell, past the indent")
     }
 
@@ -65,7 +65,7 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
 
     func testTheSelectionGoesIntoItsSlot() {
         let (heading, hph) = apply(TypstSnippets.heading(level: 1), to: "[Intro]")
-        XCTAssertEqual(heading, "= Intro")
+        XCTAssertEqual(heading, "#heading(level: 1, numbering: \"1.\")[Intro]")
         XCTAssertTrue(hph.isEmpty, "nothing left to fill in")
         let (link, lph) = apply(TypstSnippets.fixed.first { $0.id == "link" }!, to: "see [this page] now")
         XCTAssertEqual(link, "see #link(\"https://example.com\")[this page] now")
@@ -100,8 +100,8 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
 
     func testASnippetWithoutASlotIsInsertedAfterTheSelectionAndKeepsIt() {
         let (text, ph) = apply(TypstSnippets.table(rows: 1, columns: 1, header: false), to: "[keep me]")
-        XCTAssertTrue(text.hasPrefix("keep me\n#table("), text)
-        XCTAssertEqual(ph.count, 1)
+        XCTAssertTrue(text.hasPrefix("keep me\n#figure("), text)
+        XCTAssertEqual(ph.count, 2)
         let (ref, _) = apply(TypstSnippets.fixed.first { $0.id == "reference" }!, to: "see [this]")
         XCTAssertEqual(ref, "see this@label")
     }
@@ -112,7 +112,7 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
 
     func testOffsetsAreUTF16AfterEmoji() {
         let (text, ph) = apply(TypstSnippets.heading(level: 1), to: "😀 hi|")
-        XCTAssertEqual(text, "😀 hi\n= Title")
+        XCTAssertEqual(text, "😀 hi\n#heading(level: 1, numbering: \"1.\")[Title]")
         XCTAssertEqual(slices(text, ph), ["Title"])
         let (wrapped, wph) = apply(TypstSnippets.fixed.first { $0.id == "link" }!, to: "[😀]")
         XCTAssertEqual(wrapped, "#link(\"https://example.com\")[😀]")
@@ -121,7 +121,7 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
 
     func testTheWindowsStyleLineEndsOfTheDocumentAreNotAProblem() {
         // The buffer keeps `\n`; a stray `\r` in the line before is plain text for the indentation rule.
-        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "a\n|").text, "a\n= Title")
+        XCTAssertEqual(apply(TypstSnippets.heading(level: 1), to: "a\n|").text, "a\n#heading(level: 1, numbering: \"1.\")[Title]")
     }
 }
 
@@ -147,7 +147,7 @@ final class TypstSnippetCommandTests: XCTestCase {
         _ = window
         let view = controller.textView as! TypstSourceTextView
         view.insertSnippet(TypstSnippets.heading(level: 2))
-        XCTAssertEqual(view.string, "intro\n== Title")
+        XCTAssertEqual(view.string, "intro\n#heading(level: 2, numbering: \"1.\")[Title]")
         XCTAssertEqual((view.string as NSString).substring(with: view.selectedRange()), "Title")
         XCTAssertEqual(buffer.text, view.string)
         buffer.undo.manager.undo()
@@ -160,8 +160,8 @@ final class TypstSnippetCommandTests: XCTestCase {
         let view = controller.textView as! TypstSourceTextView
         view.setSelectedRange(NSRange(location: 0, length: 5))
         view.insertSnippet(TypstSnippets.heading(level: 1))
-        XCTAssertEqual(view.string, "= Intro")
-        XCTAssertEqual(view.selectedRange(), NSRange(location: 7, length: 0), "no placeholder left: the caret goes after it")
+        XCTAssertEqual(view.string, "#heading(level: 1, numbering: \"1.\")[Intro]")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 42, length: 0), "no placeholder left: the caret goes after it")
     }
 
     func testTabWalksTheTableCellsAfterAMenuInsertion() {
@@ -197,7 +197,7 @@ final class TypstSnippetCommandTests: XCTestCase {
         controller.textView?.setSelectedRange(NSRange(location: 1, length: 0))
         XCTAssertTrue(port.isAvailable)
         XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
-        XCTAssertEqual(controller.textView?.string, "x\n= Title")
+        XCTAssertEqual(controller.textView?.string, "x\n#heading(level: 1, numbering: \"1.\")[Title]")
         port.insert = nil
         XCTAssertFalse(port.isAvailable)
     }

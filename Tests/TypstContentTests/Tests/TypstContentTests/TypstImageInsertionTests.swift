@@ -416,7 +416,7 @@ final class TypstPasteFlowTests: XCTestCase {
         XCTAssertEqual(outcome, .insert(TypstSnippets.images(paths: ["assets/a.png", "assets/b.jpg"])))
         guard case .insert(let snippet) = outcome else { return XCTFail() }
         let text = snippet.expanded.text
-        XCTAssertEqual(text, "#image(\"assets/a.png\", width: 100%)\n\n#image(\"assets/b.jpg\", width: 100%)")
+        XCTAssertEqual(text, "#align(center)[\n  #image(\"assets/a.png\", width: 50%)\n]\n\n#align(center)[\n  #image(\"assets/b.jpg\", width: 50%)\n]")
         XCTAssertEqual(snippet.expanded.placeholders.count, 2)
     }
 

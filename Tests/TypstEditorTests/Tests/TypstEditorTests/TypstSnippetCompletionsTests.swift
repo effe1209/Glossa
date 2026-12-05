@@ -129,9 +129,9 @@ final class TypstSnippetCompletionsInViewTests: XCTestCase {
         let model = rig.view.completion?.model
         XCTAssertEqual(model?.items.map(\.label), ["Table"])
         rig.view.insertTab(nil)
-        XCTAssertTrue(rig.text.hasPrefix("Intro\n#table(\n  columns: 3,"), rig.text)
+        XCTAssertTrue(rig.text.hasPrefix("Intro\n#figure(\n  table(\n    columns: 3,"), rig.text)
         XCTAssertFalse(rig.text.contains("\ntab"), "the word that asked for it is gone")
-        XCTAssertFalse(rig.text.hasPrefix("Intro\n#table(\n  columns: 3,\ntab"))
+        XCTAssertFalse(rig.text.hasPrefix("Intro\n#figure(\n  table(\n    columns: 3,\ntab"))
         XCTAssertEqual((rig.text as NSString).substring(with: rig.view.selectedRange()), "Header 1", "its first placeholder is selected")
     }
 
@@ -150,7 +150,7 @@ final class TypstSnippetCompletionsInViewTests: XCTestCase {
         for c in ["h", "2"] { rig.type(c) }
         await rig.settle()
         rig.view.insertTab(nil)
-        XCTAssertEqual(rig.text, "  == Title")
+        XCTAssertEqual(rig.text, "  #heading(level: 2, numbering: \"1.\")[Title]")
     }
 
     func testTheSnippetStandsBeforeTheCoreOptionsInTheList() async {
