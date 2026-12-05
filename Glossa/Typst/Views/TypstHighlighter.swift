@@ -6,9 +6,11 @@
 //  rendering attributes (see TypstRenderingAttributes.swift): no text, no selection, no layout and no undo
 //  step changes, and the buffer never hears of it.
 //
-//  Incremental: an edit marks its lines dirty and, 50 ms after typing pauses, only those lines are
-//  recolored; a full pass follows once typing has settled (an opened `/*` or `$` recolors text far below)
-//  and is applied in slices so the main thread never holds a frame for long. The parse and the byte→UTF-16
+//  Incremental: an edit marks its lines dirty and, a frame later (so a burst of keys is one pass), only those
+//  lines are recolored: the colors follow the typing instead of waiting for a pause. A full pass follows once
+//  typing has settled, but only after an edit that can change the color of text far away (an opened `/*` or `$`,
+//  a bracket, a newline...): letters and digits cannot. It is applied in slices so the main thread never holds a
+//  frame for long. The parse and the byte→UTF-16
 //  conversion run off the main thread, on a snapshot; a result that no longer matches the text is dropped.
 //
 
@@ -86,18 +88,30 @@ final class TypstHighlighter {
     var afterSlice: (() -> Void)?
     private var task: Task<Void, Never>?
 
-    /// How long typing must pause before the changed lines are recolored.
-    var quickDelay: Duration = .milliseconds(50)
-    /// How long it must pause before the whole text is recolored.
-    var fullDelay: Duration = .milliseconds(300)
+    /// How long the changed lines wait before they are recolored: about a frame, to join the keys of a burst.
+    var quickDelay: Duration = .milliseconds(10)
+    /// How long typing must pause before the whole text is recolored (after an edit that needs it).
+    var fullDelay: Duration = .milliseconds(250)
+    /// An edit since the last full pass could have changed colors beyond its own lines.
+    private(set) var needsFullPass = false
     /// Runs applied to the text per main-actor turn in a full pass.
     var sliceSize = 500
 
     func attach(_ textView: NSTextView) { self.textView = textView }
 
-    /// An edit of the text view: `range` was replaced by `replacementLength` units.
-    func noteEdit(range: NSRange, replacementLength: Int) {
+    /// Whether replacing `removed` with `inserted` can change how text outside the edited lines is read: anything but
+    /// letters, digits and blanks can (a delimiter opens or closes a span, a newline ends a paragraph).
+    nonisolated static func editIsStructural(removed: String, inserted: String) -> Bool {
+        func plain(_ text: String) -> Bool {
+            text.unicodeScalars.allSatisfy { $0 == " " || $0 == "\t" || CharacterSet.alphanumerics.contains($0) }
+        }
+        return !(plain(removed) && plain(inserted))
+    }
+
+    /// An edit of the text view: `range` was replaced by `replacementLength` units. `structural`: see `editIsStructural`.
+    func noteEdit(range: NSRange, replacementLength: Int, structural: Bool = true) {
         version += 1
+        if structural { needsFullPass = true }
         let inserted = NSRange(location: range.location, length: replacementLength)
         let delta = replacementLength - range.length
         if let old = pending {
@@ -122,6 +136,7 @@ final class TypstHighlighter {
     func highlightAll() {
         version += 1
         pending = nil
+        needsFullPass = true
         schedule(quickFirst: false)
     }
 
@@ -141,6 +156,7 @@ final class TypstHighlighter {
                 try? await Task.sleep(for: quick)
                 guard !Task.isCancelled else { return }
                 await self?.recolorDirtyLines()
+                guard self?.needsFullPass == true else { return }
                 try? await Task.sleep(for: full)
                 guard !Task.isCancelled else { return }
             }
@@ -188,6 +204,7 @@ final class TypstHighlighter {
             apply([], over: NSRange(location: 0, length: length), in: textView)
         }
         pending = nil
+        needsFullPass = false
     }
 
     private func apply(_ runs: [TypstHighlightRun], over region: NSRange, in textView: NSTextView) {

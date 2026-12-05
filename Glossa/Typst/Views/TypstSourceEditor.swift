@@ -186,7 +186,9 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
         let length = (replacementString as NSString?)?.length ?? 0
         (textView as? TypstSourceTextView)?.noteEdit(range: affectedCharRange, replacementLength: length)
-        highlighter.noteEdit(range: affectedCharRange, replacementLength: length)
+        let removed = affectedCharRange.length > 0 ? (textView.string as NSString).substring(with: affectedCharRange) : ""
+        highlighter.noteEdit(range: affectedCharRange, replacementLength: length,
+                             structural: TypstHighlighter.editIsStructural(removed: removed, inserted: replacementString ?? ""))
         return true
     }
 

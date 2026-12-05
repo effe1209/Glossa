@@ -283,10 +283,10 @@ final class TypstHighlighterTests: XCTestCase {
 
     // MARK: Passes are not repeated
 
-    func testTypingWithoutPausesRunsNoPassAndAPauseRunsExactlyTwo() async {
+    func testTypingLettersWithoutPausesRunsNoPassAndAPauseRunsExactlyOne() async {
         let rig = Rig(text: "x\n")
         await rig.settle()
-        // The real delays: 50 ms for the changed lines, 300 ms more for the whole text.
+        // A burst: every key restarts the short wait. Letters cannot change colors elsewhere, so no full pass follows.
         rig.highlighter.quickDelay = .milliseconds(50)
         rig.highlighter.fullDelay = .milliseconds(300)
         var passes = 0
@@ -297,9 +297,56 @@ final class TypstHighlighterTests: XCTestCase {
         }
         XCTAssertEqual(passes, 0, "every key restarts the wait, so nothing is recolored mid-burst")
         await rig.settle()
-        XCTAssertEqual(passes, 2, "one pass for the changed lines, one for the whole text, and no more")
+        XCTAssertEqual(passes, 1, "one pass for the changed lines, and none for the whole text")
+        XCTAssertFalse(rig.highlighter.needsFullPass)
         try? await Task.sleep(for: .milliseconds(500))
-        XCTAssertEqual(passes, 2, "nothing runs again once the text is quiet")
+        XCTAssertEqual(passes, 1, "nothing runs again once the text is quiet")
+    }
+
+    func testTypingADelimiterAddsTheFullPassAndNothingMore() async {
+        let rig = Rig(text: "x\n")
+        await rig.settle()
+        rig.highlighter.quickDelay = .milliseconds(50)
+        rig.highlighter.fullDelay = .milliseconds(300)
+        var passes = 0
+        rig.highlighter.beforeApply = { passes += 1 }
+        for (i, key) in ["a", "b", "(", "c"].enumerated() {
+            rig.textView.insertText(key, replacementRange: NSRange(location: i, length: 0))
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        await rig.settle()
+        XCTAssertEqual(passes, 2, "one pass for the changed lines, one for the whole text, and no more")
+        XCTAssertFalse(rig.highlighter.needsFullPass)
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(passes, 2)
+    }
+
+    func testOnlyLettersDigitsAndBlanksCannotChangeColorsFarAway() {
+        XCTAssertFalse(TypstHighlighter.editIsStructural(removed: "", inserted: "a"))
+        XCTAssertFalse(TypstHighlighter.editIsStructural(removed: "word", inserted: "Parola 42"))
+        XCTAssertFalse(TypstHighlighter.editIsStructural(removed: "à", inserted: "  \t"))
+        for key in ["/", "*", "$", "`", "\"", "#", "[", "]", "(", ")", "{", "}", "\\", "_", "<", ">", "@", "=", "-", "\n"] {
+            XCTAssertTrue(TypstHighlighter.editIsStructural(removed: "", inserted: key), "inserting \(key.debugDescription)")
+            XCTAssertTrue(TypstHighlighter.editIsStructural(removed: key, inserted: "a"), "deleting \(key.debugDescription)")
+        }
+    }
+
+    func testTheColorsFollowTheTypingInsteadOfWaitingForAPause() async {
+        let rig = Rig(text: "x\n")
+        await rig.settle()
+        // The real delays. Keys every 30 ms for a second: the first one is colored while the reader is still typing.
+        let real = TypstHighlighter()
+        XCTAssertLessThanOrEqual(real.quickDelay, .milliseconds(20), "about a frame")
+        rig.highlighter.quickDelay = real.quickDelay
+        rig.highlighter.fullDelay = real.fullDelay
+        let start = ("x\n" as NSString).length
+        var coloredWhileTyping = false
+        for i in 0..<34 {
+            rig.textView.insertText(i == 0 ? "#let" : "z", replacementRange: NSRange(location: start + (i == 0 ? 0 : 3 + i), length: 0))
+            try? await Task.sleep(for: .milliseconds(30))
+            if rig.color(at: start) != nil { coloredWhileTyping = i < 33; break }
+        }
+        XCTAssertTrue(coloredWhileTyping, "no pause was needed")
     }
 
     func testAnEditDuringTheFullPassDropsItAndTheNewerOneRunsOnce() async {
@@ -312,7 +359,7 @@ final class TypstHighlighterTests: XCTestCase {
             // The second result to arrive (the whole-text pass) finds the text changed.
             if passes == 2, !edited { edited = true; view.insertText("#let ", replacementRange: NSRange(location: 0, length: 0)) }
         }
-        view.insertText("a", replacementRange: NSRange(location: 0, length: 0))
+        view.insertText("(", replacementRange: NSRange(location: 0, length: 0))
         await rig.settle()
         XCTAssertGreaterThanOrEqual(rig.highlighter.droppedResults, 1)
         XCTAssertEqual(passes, 4, "dirty + full (dropped), then dirty + full for the newer text")
