@@ -367,6 +367,15 @@ final class SettingsManager {
         }
     }
 
+    /// Typst: whether a `@preview` package that is not in the cache may be downloaded. On by default; with it off only the cache counts.
+    var typstAllowsPackageDownloads = true {
+        didSet {
+            guard !isLoading else { return }
+            defaults.set(typstAllowsPackageDownloads, forKey: TypstPackageEnvironment.downloadsKey)
+            NotificationCenter.default.post(name: TypstPackageEnvironment.changedNotification, object: nil)
+        }
+    }
+
     var showNavigationRail = true {
         didSet {
             if !isLoading {
@@ -675,6 +684,7 @@ final class SettingsManager {
         }
         typstExportsOnSave = defaults.bool(forKey: Keys.typstExportsOnSave)
         typstPDFStandard = TypstPDFStandard(rawValue: UInt32(clamping: defaults.integer(forKey: Keys.typstPDFStandard))) ?? .standard
+        typstAllowsPackageDownloads = TypstPackageEnvironment.allowsDownloads(in: defaults)
     }
 
     private func savePresets(_ presets: [ColorPreset], forKey key: String) {

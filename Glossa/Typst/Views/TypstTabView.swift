@@ -60,7 +60,7 @@ struct TypstTabView: View {
             }, onLocate: { item in
                 if let file = item.file, content.projectFiles != nil, file != content.projectFiles?.active { openFile(file) }
                 if let message = content.locateMissingFile(for: item) { tabManager.postTransientToast(message, duration: 4) }
-            })
+            }, onRetry: { content.compileNow() })
         }
         .task { content.beginCompiling() }
         .task { openExplorerIfProject() }

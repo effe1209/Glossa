@@ -32,6 +32,8 @@ struct TypstDiagnosticsBar: View {
     let onSelect: (TypstDiagnosticItem) -> Void
     /// The reader chose Locate… on a problem that a file can fix.
     var onLocate: (TypstDiagnosticItem) -> Void = { _ in }
+    /// The reader chose Try Again on a problem that a package may fix (it was not downloaded).
+    var onRetry: () -> Void = {}
 
     private var navigator: TypstDiagnosticNavigator { TypstDiagnosticNavigator(store: store, onSelect: onSelect) }
 
@@ -48,6 +50,11 @@ struct TypstDiagnosticsBar: View {
                         Button("Locate…") { onLocate(item) }
                             .buttonStyle(.borderless)
                             .help("Choose the file this path should lead to")
+                    }
+                    if item.quickActions.contains(.retry) {
+                        Button("Try Again") { onRetry() }
+                            .buttonStyle(.borderless)
+                            .help("Compile again, fetching the package if downloads are allowed")
                     }
                     stepButton("chevron.left", label: "Previous Problem", direction: .previous)
                     stepButton("chevron.right", label: "Next Problem", direction: .next)
