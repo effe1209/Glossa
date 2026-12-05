@@ -218,6 +218,17 @@ struct TypstTabView: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
+                if layout.showsSource {
+                    // The code scrolls under the top chrome: from the file bar up to the window's edge it is hidden by glass
+                    // so thick that nothing of it can be read.
+                    Rectangle()
+                        .fill(.ultraThickMaterial)
+                        .overlay(Color(nsColor: .textBackgroundColor).opacity(0.85))
+                        .frame(width: sourceWidth, height: topInset)
+                        .offset(x: explorerWidth)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .allowsHitTesting(false)
+                }
                 if let files = content.projectFiles, layout.showsSource {
                     TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) })
                         .frame(width: sourceWidth)
