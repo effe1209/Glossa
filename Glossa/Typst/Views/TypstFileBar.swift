@@ -7,6 +7,7 @@
 //  diagnostics bar open files into it too.
 //
 
+import AppKit
 import SwiftUI
 
 struct TypstFileBar: View {
@@ -55,6 +56,8 @@ struct TypstFileBar: View {
         .font(.callout)
         .padding(.horizontal, DesignTokens.spacingSM)
         .frame(height: Self.height)
-        .background(.bar)
+        // Opaque, like the editor under it: the code that scrolls beneath must not show through the file name.
+        .background(Color(nsColor: .textBackgroundColor))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
