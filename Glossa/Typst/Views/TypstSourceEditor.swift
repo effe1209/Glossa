@@ -42,9 +42,13 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     /// Told when the reader goes into this editor (the other column, if any, stops being the active one).
     var onFocus: (() -> Void)?
     private var lastFocusToken = 0
+    /// The buffer's text as this editor last saw it, to tell an undo that the view made from one that changed the buffer itself
+    /// (as the update of paths after a move does).
+    private var knownBufferText: String
 
     init(buffer: TypstBuffer) {
         self.buffer = buffer
+        knownBufferText = buffer.text
         super.init()
         // Undo and Redo rewrite the text without always reaching `textDidChange`, so the buffer
         // follows the manager itself: whatever the route, it holds what the view shows.
@@ -53,7 +57,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
                 forName: name, object: buffer.undo.manager, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.syncBufferFromView()
+                    self?.followUndo()
                     self?.highlighter.highlightAll()
                     self?.underlines.clear()
                     self?.find?.sourceChanged()
@@ -149,6 +153,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         if reloaded {
             let selection = textView.selectedRange()
             textView.string = text
+            knownBufferText = buffer.text
             textView.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
             highlighter.highlightAll()
             (textView as? TypstSourceTextView)?.completion?.dismiss()
@@ -203,6 +208,23 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     private func syncBufferFromView() {
         guard let textView else { return }
         buffer.replaceText(textView.string)
+        knownBufferText = buffer.text
+    }
+
+    /// After an Undo or Redo: the buffer follows the view, unless the undone step changed the buffer itself, in which case the
+    /// view follows the buffer.
+    private func followUndo() {
+        guard let textView else { return }
+        if buffer.text != knownBufferText {
+            knownBufferText = buffer.text
+            if textView.string != buffer.text {
+                let selection = textView.selectedRange()
+                textView.string = buffer.text
+                textView.setSelectedRange(NSRange(location: min(selection.location, (buffer.text as NSString).length), length: 0))
+            }
+        } else {
+            syncBufferFromView()
+        }
     }
 
     /// The buffer's own manager: Undo and Redo from any route reach the same stack.

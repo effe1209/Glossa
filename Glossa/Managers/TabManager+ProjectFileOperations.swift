@@ -29,6 +29,7 @@ extension TabManager {
         case .paste(let folder): paste(into: folder, operations, explorer)
         case .reveal(let path): NSWorkspace.shared.activateFileViewerSelecting([operations.url(for: path)])
         case .trash(let path): trash(path, operations, content, explorer)
+        case .move(let path, let folder): move(path, into: folder, operations, content, explorer)
         }
     }
 
@@ -48,29 +49,120 @@ extension TabManager {
         })
     }
 
-    // MARK: Renaming
+    // MARK: Renaming and moving
 
     private func rename(_ path: String, _ operations: TypstFileOperations, _ content: TypstContent, _ explorer: TypstExplorerModel?) {
         guard canChange(path, "renamed", content) else { return }
         let current = (path as NSString).lastPathComponent
         guard let name = Self.askForName(title: "Rename “\(current)”", message: "New name:", initial: current, button: "Rename"),
               name != current else { return }
-        let wasActive = content.projectFiles?.active
+        let parent = (path as NSString).deletingLastPathComponent
+        let planned = parent.isEmpty ? name : parent + "/" + name
+        Task { @MainActor in
+            await relocate(path, to: planned, button: "Rename Only", operations, content, explorer, about: current) { operations.rename(path, to: name) }
+        }
+    }
+
+    private func move(_ path: String, into folder: String, _ operations: TypstFileOperations, _ content: TypstContent, _ explorer: TypstExplorerModel?) {
+        guard canChange(path, "moved", content) else { return }
+        let name = (path as NSString).lastPathComponent
+        let planned = folder.isEmpty ? name : folder + "/" + name
+        guard planned != path else { return }
+        Task { @MainActor in
+            await relocate(path, to: planned, button: "Move Only", operations, content, explorer, about: name) { operations.move(path, into: folder) }
+        }
+    }
+
+    /// Renames or moves `path` (`perform` does it on disk and says where it went), keeping the tab and the paths other files
+    /// write in step: the reader sees which paths would change and decides first. What is open under `path` closes before the
+    /// move (nothing with unsaved changes gets here) and comes back under its new path.
+    private func relocate(_ path: String, to planned: String, button: String, _ operations: TypstFileOperations, _ content: TypstContent,
+                          _ explorer: TypstExplorerModel?, about name: String, perform: () -> Result<String, TypstFileOperations.Failure>) async {
+        guard let files = content.projectFiles else { return }
+        let wasActive = files.active
         let affected = openFiles(under: path, in: content)
-        // What is open under it closes first (nothing with unsaved changes gets here), and comes back under its new name.
+        let update = Self.referenceUpdate(for: path, to: planned, files: files)
+        var applyUpdate = !update.isEmpty
+        if applyUpdate {
+            switch await Self.askAboutReferences(update, otherChoice: button) {
+            case .update: break
+            case .leave: applyUpdate = false
+            case .cancel: return
+            }
+        }
         affected.forEach { content.discardFile($0) }
-        switch operations.rename(path, to: name) {
+        switch perform() {
         case .success(let newPath):
             func moved(_ old: String) -> String { newPath + String(old.dropFirst(path.count)) }
+            if applyUpdate, newPath == planned { applyReferenceUpdate(update, to: content, root: files.root, closing: affected) }
             for old in affected { content.showFile(moved(old)) }
-            if let wasActive { content.showFile(affected.contains(wasActive) ? moved(wasActive) : wasActive) }
+            content.showFile(affected.contains(wasActive) ? moved(wasActive) : wasActive)
             explorer?.reveal(newPath)
             explorer?.reload()
             scheduleSessionSave()
         case .failure(let failure):
             affected.forEach { content.showFile($0) }
-            tell(failure, about: current)
+            tell(failure, about: name)
         }
+    }
+
+    // MARK: Paths in the other files
+
+    private enum ReferenceChoice { case update, leave, cancel }
+
+    /// What the paths of the project's Typst files would become if `path` went to `planned`; an open file counts with the text
+    /// it has now.
+    private static func referenceUpdate(for path: String, to planned: String, files: TypstProjectFiles) -> TypstReferenceUpdate {
+        let list = Set(TypstReferenceUpdate.typstFiles(under: files.root)).union(files.order.filter { $0.hasSuffix(".typ") })
+        let maximumBytes = 2_000_000
+        return TypstReferenceUpdate.plan(files: Array(list), from: path, to: planned, textOf: { file in
+            if let buffer = files.buffer(for: file) { return buffer.text }
+            let url = files.url(for: file)
+            guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int, size <= maximumBytes else { return nil }
+            return try? String(contentsOf: url, encoding: .utf8)
+        }, exists: { FileManager.default.fileExists(atPath: files.url(for: $0).path) })
+    }
+
+    private static func askAboutReferences(_ update: TypstReferenceUpdate, otherChoice: String) async -> ReferenceChoice {
+        guard !TestEnvironment.isRunningTests else { return .update }
+        let alert = NSAlert()
+        alert.icon = NSApp.applicationIconImage
+        alert.messageText = "Update the paths that point to it?"
+        alert.informativeText = update.summary() + "\n\nOpen files change in the editor (undo with ⌘Z) and are saved when you save; the others are saved now."
+        alert.addButton(withTitle: "Update Paths")
+        alert.addButton(withTitle: otherChoice)
+        alert.addButton(withTitle: "Cancel")
+        func choice(_ response: NSApplication.ModalResponse) -> ReferenceChoice {
+            switch response {
+            case .alertFirstButtonReturn: return .update
+            case .alertSecondButtonReturn: return .leave
+            default: return .cancel
+            }
+        }
+        // A sheet on the window: it shows even when the move was just dropped, which a modal panel does not always.
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return choice(alert.runModal()) }
+        return await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: window) { continuation.resume(returning: choice($0)) }
+        }
+    }
+
+    /// Writes the files that are not open, and changes the buffers of those that are (one undo step each).
+    private func applyReferenceUpdate(_ update: TypstReferenceUpdate, to content: TypstContent, root: URL, closing moved: [String]) {
+        guard let files = content.projectFiles else { return }
+        let open = Set(files.order).subtracting(moved)
+        let failed = update.writeClosedFiles(under: root, isOpen: { open.contains($0) })
+        for change in update.files where open.contains(change.oldPath) {
+            if let buffer = files.buffer(for: change.oldPath) { Self.replace(buffer, with: change.outcome.text, actionName: "Update Paths") }
+        }
+        if let first = failed.first { postTransientToast("Could not update the paths in “\(first)”.") }
+    }
+
+    /// Gives a buffer new text so that Undo brings the old text back (and Redo this one again).
+    private static func replace(_ buffer: TypstBuffer, with text: String, actionName: String) {
+        let old = buffer.text
+        buffer.replaceText(text)
+        buffer.undo.manager.registerUndo(withTarget: buffer) { target in replace(target, with: old, actionName: actionName) }
+        buffer.undo.manager.setActionName(actionName)
     }
 
     // MARK: Pasting

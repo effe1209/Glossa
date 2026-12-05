@@ -231,6 +231,54 @@ final class TypstSnippetCommandTests: XCTestCase {
         XCTAssertFalse(port.isAvailable)
     }
 
+    // MARK: Changes that come from outside the view
+
+    func testUndoOfAChangeMadeToTheBufferBringsTheViewBackToo() async throws {
+        let buffer = TypstBuffer(text: "#include \"chapters/a.typ\"\n", fidelity: .utf8LF)
+        let controller = TypstSourceEditorController(buffer: buffer)
+        let scrollView = controller.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scrollView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        let reveal = SourceLineReveal(line: 0, token: 0)
+        controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: reveal)
+        let old = buffer.text, new = "#include \"part/a.typ\"\n"
+        // What the update of paths after a move does: new text for the buffer, with an undo step.
+        func replace(_ text: String, undoTo previous: String) {
+            buffer.replaceText(text)
+            buffer.undo.manager.registerUndo(withTarget: buffer) { target in
+                target.replaceText(previous)
+                target.undo.manager.registerUndo(withTarget: target) { $0.replaceText(text) }
+            }
+        }
+        replace(new, undoTo: old)
+        controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: reveal)
+        XCTAssertEqual(controller.textView?.string, new)
+        buffer.undo.manager.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(buffer.text, old, "the view's stale text did not overwrite the buffer")
+        XCTAssertEqual(controller.textView?.string, old, "the view follows the buffer")
+    }
+
+    func testUndoOfTypingInTheViewStillMovesTheBufferWithIt() async throws {
+        let buffer = TypstBuffer(text: "abc", fidelity: .utf8LF)
+        let controller = TypstSourceEditorController(buffer: buffer)
+        let scrollView = controller.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scrollView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        controller.update(scrollView, text: buffer.text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0))
+        let view = controller.textView!
+        window.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: 3, length: 0))
+        view.insertText("d", replacementRange: NSRange(location: 3, length: 0))
+        XCTAssertEqual(buffer.text, "abcd")
+        buffer.undo.manager.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(view.string, "abc")
+        XCTAssertEqual(buffer.text, "abc")
+    }
+
     // MARK: Two columns
 
     private func column(_ text: String, port: TypstSnippetPort, find: TypstFindDriver? = nil) -> (TypstSourceEditorController, NSScrollView, NSWindow) {

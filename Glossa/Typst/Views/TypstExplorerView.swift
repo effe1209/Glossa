@@ -85,6 +85,15 @@ enum TypstExplorerAction: Equatable {
     case paste(folder: String)
     case reveal(String)
     case trash(String)
+    /// A file or folder was dropped on a folder ("" is the root) to move there.
+    case move(String, into: String)
+}
+
+/// What a row hands over when it is dragged inside the explorer: the path, marked so that nothing else that carries text is taken for it.
+enum TypstExplorerDrag {
+    private static let prefix = "glossa-typst-move:"
+    static func item(for path: String) -> String { prefix + path }
+    static func path(from item: String) -> String? { item.hasPrefix(prefix) ? String(item.dropFirst(prefix.count)) : nil }
 }
 
 struct TypstExplorerView: View {
@@ -137,13 +146,14 @@ struct TypstExplorerView: View {
                     TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
                                      isMain: row.node.path == mainFile, isActive: row.node.path == activeFile,
                                      badge: badges[row.node.path], imageURL: row.node.isViewableImage ? model.root.appendingPathComponent(row.node.path) : nil,
-                                     onAction: onAction) {
+                                     onAction: onAction, onDrop: { drop($0, into: $1) }) {
                         if row.node.isExpandable { model.toggle(row.node) } else if row.node.isEditable { onOpen(row.node.path) }
                     }
                 }
             }
         }
         .background(.bar)
+        .dropDestination(for: String.self) { items, _ in drop(items, into: "") }
         .contextMenu {
             Button("New Typst File…") { onAction(.newFile(folder: "")) }
             Button("New Folder…") { onAction(.newFolder(folder: "")) }
@@ -151,6 +161,16 @@ struct TypstExplorerView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Project files")
+    }
+}
+
+extension TypstExplorerView {
+    /// What was dropped on `folder`: the files dragged from this explorer move there.
+    func drop(_ items: [String], into folder: String) -> Bool {
+        let paths = items.compactMap(TypstExplorerDrag.path(from:))
+        guard !paths.isEmpty else { return false }
+        for path in paths { onAction(.move(path, into: folder)) }
+        return true
     }
 }
 
@@ -164,6 +184,8 @@ private struct TypstExplorerRow: View {
     /// Where the picture is, for a picture the row can show.
     var imageURL: URL?
     var onAction: (TypstExplorerAction) -> Void = { _ in }
+    /// Files were dropped on this row (into its folder, or beside it when it is a file).
+    var onDrop: ([String], String) -> Bool = { _, _ in false }
     let toggle: () -> Void
 
     @State private var showsImage = false
@@ -205,6 +227,8 @@ private struct TypstExplorerRow: View {
             if let imageURL { TypstImagePreview(url: imageURL, name: node.name) }
         }
         .help(Self.tooltip(for: node))
+        .draggable(TypstExplorerDrag.item(for: node.path))
+        .dropDestination(for: String.self) { items, _ in onDrop(items, folderForNew) }
         .contextMenu { menu }
     }
 

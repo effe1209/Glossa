@@ -2,7 +2,7 @@
 //  TypstFileOperations.swift
 //  Glossa
 //
-//  What the file explorer can do to the files of a project: make a new Typst file or folder, rename, duplicate,
+//  What the file explorer can do to the files of a project: make a new Typst file or folder, rename, move, duplicate,
 //  copy files in (from the project or from anywhere the pasteboard names), and move to the Trash. Every place is a path
 //  from the project's root and every result is one too, so the caller can update what it shows. Nothing leaves the
 //  folder: a name with a slash, a hidden name (the explorer does not show those) and a path that climbs out are refused,
@@ -130,6 +130,27 @@ struct TypstFileOperations {
         guard newPath != clean else { return .success(clean) }
         guard sameNameDifferentCase || !exists(target) else { return .failure(.exists) }
         do { try fileManager.moveItem(at: source, to: target) } catch { return .failure(.failed(error.localizedDescription)) }
+        return .success(newPath)
+    }
+
+    // MARK: Moving
+
+    /// Moves the file or folder at `path` into `folder` ("" is the root), keeping its name; returns the new path. Into the
+    /// folder it is already in is no change. Nothing is overwritten, and a folder cannot go into itself or what it holds.
+    func move(_ path: String, into folder: String) -> Result<String, Failure> {
+        guard let clean = normalized(path), !clean.isEmpty else { return .failure(.outsideProject) }
+        let source = url(for: clean)
+        guard exists(source) else { return .failure(.missing) }
+        let target: String
+        switch existingFolder(folder) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let path): target = path
+        }
+        if target == clean || target.hasPrefix(clean + "/") { return .failure(.failed("A folder cannot be moved into itself.")) }
+        let newPath = Self.join(target, (clean as NSString).lastPathComponent)
+        guard newPath != clean else { return .success(clean) }
+        guard !exists(url(for: newPath)) else { return .failure(.exists) }
+        do { try fileManager.moveItem(at: source, to: url(for: newPath)) } catch { return .failure(.failed(error.localizedDescription)) }
         return .success(newPath)
     }
 

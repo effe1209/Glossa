@@ -183,6 +183,48 @@ final class TypstFileOperationsTests: XCTestCase {
     func testPathsWithDotsAndSlashesAreCleaned() {
         XCTAssertEqual(try ops().rename("./chapters//a.typ", to: "z.typ").get(), "chapters/z.typ")
     }
+
+    // MARK: Moving
+
+    func testMovingAFileIntoAFolderKeepsItsNameAndTakesItOutOfTheOldPlace() throws {
+        try fm.createDirectory(at: root.appendingPathComponent("part"), withIntermediateDirectories: true)
+        XCTAssertEqual(try ops().move("chapters/a.typ", into: "part").get(), "part/a.typ")
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("part/a.typ").path))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("chapters/a.typ").path))
+        XCTAssertEqual(try ops().move("part/a.typ", into: "").get(), "a.typ", "to the root")
+    }
+
+    func testMovingAFolderCarriesWhatItHolds() throws {
+        try fm.createDirectory(at: root.appendingPathComponent("book"), withIntermediateDirectories: true)
+        XCTAssertEqual(try ops().move("chapters", into: "book").get(), "book/chapters")
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("book/chapters/a.typ").path))
+    }
+
+    func testMovingIntoTheSameFolderChangesNothing() throws {
+        XCTAssertEqual(try ops().move("chapters/a.typ", into: "chapters").get(), "chapters/a.typ")
+        XCTAssertEqual(try ops().move("main.typ", into: "").get(), "main.typ")
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("chapters/a.typ").path))
+    }
+
+    func testAMoveNeverOverwritesAndNeverGoesIntoItself() throws {
+        try fm.createDirectory(at: root.appendingPathComponent("chapters/inner"), withIntermediateDirectories: true)
+        try Data("other".utf8).write(to: root.appendingPathComponent("a.typ"))
+        XCTAssertEqual(ops().move("chapters/a.typ", into: "").failure, .exists)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("a.typ"), encoding: .utf8), "other")
+        XCTAssertEqual(ops().move("chapters", into: "chapters").failure, .failed("A folder cannot be moved into itself."))
+        XCTAssertEqual(ops().move("chapters", into: "chapters/inner").failure, .failed("A folder cannot be moved into itself."))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("chapters/a.typ").path))
+    }
+
+    func testAMoveStaysInsideTheProject() throws {
+        XCTAssertEqual(ops().move("chapters/a.typ", into: "../outside").failure, .outsideProject)
+        XCTAssertEqual(ops().move("../outside/x", into: "chapters").failure, .outsideProject)
+        XCTAssertEqual(ops().move("chapters/a.typ", into: ".hidden").failure, .outsideProject)
+        XCTAssertEqual(ops().move("chapters/a.typ", into: "/").failure, .outsideProject)
+        XCTAssertEqual(ops().move("chapters/missing.typ", into: "").failure, .missing)
+        XCTAssertEqual(ops().move("chapters/a.typ", into: "nowhere").failure, .missing)
+        XCTAssertEqual(ops().move("", into: "chapters").failure, .outsideProject)
+    }
 }
 
 private extension Result {

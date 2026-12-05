@@ -59,6 +59,7 @@ It is meant for people who work from documents: you read a paper, mark the passa
 - **Previous preview stays on screen**: while a new version is drawn, and after a failed compile, the last good preview stays visible and is marked as out of date.
 - **Problems**: errors and warnings are listed in a bar under the editor, with Next and Previous Problem and a click to jump to the line in the source.
 - **Zoom and position**: the preview has zoom controls and keeps your page and position across updates.
+- **Files of a project**: in a folder opened as a project, the explorer makes, renames, copies and trashes files, and you move a file or folder by dragging it onto another folder. When a rename or a move would leave paths in other files pointing nowhere (`include`, `import`, `image(...)`, `read(...)`, `bibliography(...)` and the like), Glossa lists them first and updates them if you agree: files that are open change in the editor and can be undone with ⌘Z.
 - **New and saved files**: New Typst on the start screen or File ▸ New Typst Document opens an empty document; Save and Save As work as for Markdown, and your Typst tabs reopen on relaunch, each where you left off.
 
 ### Markup tools and palettes
