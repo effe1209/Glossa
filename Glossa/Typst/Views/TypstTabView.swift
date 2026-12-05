@@ -150,6 +150,11 @@ struct TypstTabView: View {
         tabManager.scheduleSessionSave()
     }
 
+    private func moveFile(_ path: String, to index: Int) {
+        guard content.projectFiles?.move(path, to: index) == true else { return }
+        tabManager.scheduleSessionSave()
+    }
+
     private func closeFile(_ path: String) {
         tabManager.closeProjectFile(path, in: content)
         tabManager.scheduleSessionSave()
@@ -231,7 +236,7 @@ struct TypstTabView: View {
                         .allowsHitTesting(false)
                 }
                 if let files = content.projectFiles, layout.showsSource {
-                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) })
+                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) }, onMove: { moveFile($0, to: $1) })
                         .frame(width: sourceWidth)
                         .offset(x: explorerWidth)
                         .padding(.top, topInset)

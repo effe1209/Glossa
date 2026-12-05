@@ -1,0 +1,64 @@
+import XCTest
+@testable import TypstContent
+
+@MainActor
+final class TypstProjectFileTabsTests: XCTestCase {
+    private func project(_ names: [String]) throws -> (TypstProjectFiles, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("tabs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["main.typ"] + names { try name.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        let files = TypstProjectFiles(root: root, main: "main.typ", mainBuffer: try TypstBuffer(contentsOf: root.appendingPathComponent("main.typ")))
+        for name in names { _ = files.open(name) }
+        return (files, root)
+    }
+
+    func testTabsMoveButTheMainFileStaysFirst() throws {
+        let (files, root) = try project(["a.typ", "b.typ", "c.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertTrue(files.move("c.typ", to: 1))
+        XCTAssertEqual(files.order, ["main.typ", "c.typ", "a.typ", "b.typ"])
+        XCTAssertTrue(files.move("c.typ", to: 3))
+        XCTAssertEqual(files.order, ["main.typ", "a.typ", "b.typ", "c.typ"])
+        XCTAssertTrue(files.move("b.typ", to: 0), "nothing goes before the main file")
+        XCTAssertEqual(files.order, ["main.typ", "b.typ", "a.typ", "c.typ"])
+        XCTAssertTrue(files.move("b.typ", to: 99), "past the end is the end")
+        XCTAssertEqual(files.order, ["main.typ", "a.typ", "c.typ", "b.typ"])
+    }
+
+    func testMovingNothingChangesNothing() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertFalse(files.move("main.typ", to: 2), "the main file does not move")
+        XCTAssertFalse(files.move("zzz.typ", to: 1), "a file that is not open")
+        XCTAssertFalse(files.move("a.typ", to: 1), "already there")
+        XCTAssertEqual(files.order, ["main.typ", "a.typ", "b.typ"])
+    }
+
+    func testNextAndPreviousGoRoundTheEnds() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        XCTAssertEqual(files.neighbor(by: 1), "a.typ")
+        XCTAssertEqual(files.neighbor(by: -1), "b.typ", "before the first is the last")
+        files.activate("b.typ")
+        XCTAssertEqual(files.neighbor(by: 1), "main.typ", "after the last is the first")
+        XCTAssertEqual(files.neighbor(by: -1), "a.typ")
+        XCTAssertEqual(files.neighbor(by: 3), "b.typ", "a full turn")
+        XCTAssertEqual(files.neighbor(by: -4), "a.typ")
+    }
+
+    func testTheOrderOfTheTabsIsWhatTheSessionKeeps() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.move("b.typ", to: 1)
+        XCTAssertEqual(files.sessionState.openFiles, ["b.typ", "a.typ"])
+    }
+
+    func testTabTitlesAreNamesUntilTwoShareOne() {
+        XCTAssertEqual(TypstProjectFiles.tabTitles(for: ["main.typ", "chapters/a.typ", "b.typ"]), ["main.typ", "a.typ", "b.typ"])
+        XCTAssertEqual(TypstProjectFiles.tabTitles(for: ["main.typ", "chapters/intro.typ", "appendix/intro.typ"]),
+                       ["main.typ", "intro.typ · chapters", "intro.typ · appendix"])
+        XCTAssertEqual(TypstProjectFiles.tabTitles(for: ["intro.typ", "chapters/intro.typ"]), ["intro.typ", "intro.typ · chapters"],
+                       "a file at the root has no folder to add")
+    }
+}

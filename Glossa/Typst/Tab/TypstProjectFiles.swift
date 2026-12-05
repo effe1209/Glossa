@@ -115,6 +115,36 @@ final class TypstProjectFiles {
         return true
     }
 
+    /// What each tab says: the file's name, and its folder after it when another open file has the same name.
+    static func tabTitles(for paths: [String]) -> [String] {
+        func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
+        let counts = Dictionary(paths.map { (name($0), 1) }, uniquingKeysWith: +)
+        return paths.map { path in
+            guard counts[name(path), default: 0] > 1 else { return name(path) }
+            let folder = path.split(separator: "/").dropLast().joined(separator: "/")
+            return folder.isEmpty ? name(path) : "\(name(path)) · \(folder)"
+        }
+    }
+
+    /// Moves the open file `path` to position `index` of the tabs. The main file stays first, and nothing goes before it.
+    @discardableResult
+    func move(_ path: String, to index: Int) -> Bool {
+        let path = Self.normalized(path)
+        guard path != main, let from = order.firstIndex(of: path), order.count > 2 else { return false }
+        let target = min(max(index, 1), order.count - 1)
+        guard target != from else { return false }
+        order.remove(at: from)
+        order.insert(path, at: target)
+        return true
+    }
+
+    /// The file `step` tabs after the one being edited (before, for a negative step), going round at the ends.
+    func neighbor(by step: Int) -> String {
+        guard let index = order.firstIndex(of: active) else { return active }
+        let count = order.count
+        return order[((index + step) % count + count) % count]
+    }
+
     /// Closes a file whatever it holds: the reader chose to lose the changes.
     func discard(_ path: String) {
         let path = Self.normalized(path)

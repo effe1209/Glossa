@@ -377,6 +377,15 @@ final class TypstContent {
         }
     }
 
+    /// Goes to the file `step` tabs away (a negative step goes back), round the ends. False without a project.
+    @discardableResult
+    func cycleFile(by step: Int) -> Bool {
+        guard let files = projectFiles, files.order.count > 1 else { return false }
+        files.activate(files.neighbor(by: step))
+        compilation?.activeBuffer = files.activeBuffer
+        return true
+    }
+
     /// Why the last `showFile` failed.
     private(set) var openFailure: TypstProjectFiles.OpenFailure?
 

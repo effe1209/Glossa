@@ -763,6 +763,21 @@ struct GlossaApp: App {
 
     @ViewBuilder
     private var goMenuContent: some View {
+        // The files of a Typst project, which are its tabs.
+        let typstFiles = focusedTabManager?.activeTypstContent
+        let hasFiles = (typstFiles?.projectFiles?.order.count ?? 0) > 1
+        Button("Next File") { typstFiles?.cycleFile(by: 1) }
+            .keyboardShortcut(typstFiles == nil ? nil : ShortcutModel.current(for: "typstNextFile"))
+            .disabled(!hasFiles)
+        Button("Previous File") { typstFiles?.cycleFile(by: -1) }
+            .keyboardShortcut(typstFiles == nil ? nil : ShortcutModel.current(for: "typstPreviousFile"))
+            .disabled(!hasFiles)
+        Button("Close File") {
+            if let manager = focusedTabManager, let content = typstFiles, let active = content.projectFiles?.active { manager.closeProjectFile(active, in: content) }
+        }
+        .keyboardShortcut(typstFiles == nil ? nil : ShortcutModel.current(for: "typstCloseFile"))
+        .disabled(typstFiles?.projectFiles.map { $0.active == $0.main } ?? true)
+        Divider()
         // Content-routed (TabManager): PDF page history / Markdown scroll trail.
         Button("Back") {
             focusedTabManager?.goBack()
