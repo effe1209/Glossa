@@ -122,37 +122,38 @@ final class TypstSourceTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         drawUnderlines(in: dirtyRect)
-        drawLineNumbers(in: dirtyRect)
     }
 
-    /// Where the numbers end, from the view's left edge: the text starts `gutterWidth` further in.
+    /// Where the numbers end, from the view's left edge: the text starts further in.
     static let gutterNumbersTrailing: CGFloat = 36
 
-    /// The line numbers, muted, in the left margin: one per line of the text, at the first row of a wrapped line.
-    private func drawLineNumbers(in dirtyRect: NSRect) {
-        guard let layout = textLayoutManager, let content = layout.textContentManager else { return }
-        let text = string as NSString
-        let starts = TypstLineNumbers.lineStarts(in: text)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: max(10, (self.font?.pointSize ?? 13) - 2), weight: .regular)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.tertiaryLabelColor]
-        let origin = textContainerOrigin
-        // From the first fragment on screen only: walking from the top would lay the whole text out.
-        let from = layout.textLayoutFragment(for: NSPoint(x: origin.x, y: max(0, dirtyRect.minY - origin.y)))?.rangeInElement.location
-            ?? layout.documentRange.location
-        layout.enumerateTextLayoutFragments(from: from, options: []) { fragment in
-            let frame = fragment.layoutFragmentFrame
-            if frame.maxY + origin.y < dirtyRect.minY { return true }
-            if frame.minY + origin.y > dirtyRect.maxY { return false }
-            let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
-            let label = String(TypstLineNumbers.number(at: offset, starts: starts)) as NSString
-            let first = fragment.textLineFragments.first
-            let lineTop = frame.minY + (first?.typographicBounds.minY ?? 0) + origin.y
-            let lineHeight = first?.typographicBounds.height ?? frame.height
-            let size = label.size(withAttributes: attributes)
-            label.draw(at: NSPoint(x: Self.gutterNumbersTrailing - size.width, y: lineTop + (lineHeight - size.height) / 2),
-                       withAttributes: attributes)
-            return true
+    private var gutter: TypstLineNumberGutter?
+
+    /// The strip of line numbers over the left margin: a view of its own, because the text itself is drawn by
+    /// views above this one's `draw`.
+    private func installGutter() {
+        guard gutter == nil else { return }
+        let view = TypstLineNumberGutter(textView: self)
+        addSubview(view)
+        gutter = view
+        postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: self, queue: .main) { [weak self] _ in
+            self?.layoutGutter()
         }
+        NotificationCenter.default.addObserver(forName: NSText.didChangeNotification, object: self, queue: .main) { [weak self] _ in
+            self?.gutter?.needsDisplay = true
+        }
+        layoutGutter()
+    }
+
+    private func layoutGutter() {
+        gutter?.frame = NSRect(x: 0, y: 0, width: textContainerOrigin.x, height: bounds.height)
+        gutter?.needsDisplay = true
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if superview != nil { installGutter() }
     }
 
     private func drawUnderlines(in dirtyRect: NSRect) {
@@ -422,5 +423,70 @@ final class TypstSourceTextView: NSTextView {
         rect.origin.x += textView.textContainerOrigin.x
         rect.origin.y += textView.textContainerOrigin.y
         return rect
+    }
+}
+
+
+/// The muted line numbers in the left margin of the Typst source: one per line of the text, at the first row of a
+/// wrapped line.
+final class TypstLineNumberGutter: NSView {
+    private weak var textView: NSTextView?
+
+    init(textView: NSTextView) {
+        self.textView = textView
+        super.init(frame: .zero)
+        autoresizingMask = [.height]
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let textView, let layout = textView.textLayoutManager, let content = layout.textContentManager else { return }
+        let text = textView.string as NSString
+        let starts = TypstLineNumbers.lineStarts(in: text)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: max(10, (textView.font?.pointSize ?? 13) - 2), weight: .regular)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.tertiaryLabelColor]
+        let origin = textView.textContainerOrigin
+        // From the first fragment on screen only: walking from the top would lay the whole text out.
+        let from = layout.textLayoutFragment(for: NSPoint(x: origin.x, y: max(0, dirtyRect.minY - origin.y)))?.rangeInElement.location
+            ?? layout.documentRange.location
+        func draw(_ number: Int, top: CGFloat, height: CGFloat) {
+            let label = String(number) as NSString
+            let size = label.size(withAttributes: attributes)
+            label.draw(at: NSPoint(x: TypstSourceTextView.gutterNumbersTrailing - size.width, y: top + (height - size.height) / 2),
+                       withAttributes: attributes)
+            lastDrawn = number
+        }
+        var lastDrawn = 0
+        var endY = origin.y, endHeight = font.boundingRectForFont.height, reachedEnd = true
+        layout.enumerateTextLayoutFragments(from: from, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame
+            if frame.maxY + origin.y < dirtyRect.minY { return true }
+            if frame.minY + origin.y > dirtyRect.maxY { reachedEnd = false; return false }
+            // Not the fragment of the empty last line, if the layout makes one: that one is what is placed below.
+            if !fragment.rangeInElement.isEmpty {
+                // The layout may already hold the empty last line as the last row of this fragment.
+                if let last = fragment.textLineFragments.last, last.characterRange.length == 0, fragment.textLineFragments.count > 1 {
+                    endY = frame.minY + last.typographicBounds.minY + origin.y
+                    endHeight = last.typographicBounds.height
+                } else {
+                    endY = frame.maxY + origin.y
+                    endHeight = fragment.textLineFragments.last?.typographicBounds.height ?? endHeight
+                }
+            }
+            let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+            let first = fragment.textLineFragments.first
+            draw(TypstLineNumbers.number(at: offset, starts: starts),
+                 top: frame.minY + (first?.typographicBounds.minY ?? 0) + origin.y, height: first?.typographicBounds.height ?? frame.height)
+            return true
+        }
+        // The empty last line (after a final newline, or an empty text) has no fragment to walk: it sits right under the last one.
+        if reachedEnd, lastDrawn < starts.count, starts.last == text.length, endY <= dirtyRect.maxY, endY + endHeight >= dirtyRect.minY {
+            draw(starts.count, top: endY, height: endHeight)
+        }
     }
 }
