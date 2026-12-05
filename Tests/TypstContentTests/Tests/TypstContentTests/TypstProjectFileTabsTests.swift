@@ -100,9 +100,70 @@ final class TypstProjectFileTabsTests: XCTestCase {
         files.openToSide("a.typ")
         files.activate("a.typ")
         XCTAssertEqual(files.active, "a.typ")
+        XCTAssertEqual(files.primary, "a.typ")
         XCTAssertEqual(files.secondary, "main.typ")
         files.activate("b.typ")
         XCTAssertEqual(files.secondary, "main.typ", "another file leaves the second column alone")
+    }
+
+    func testTheColumnTheReaderClicksIsTheActiveOne() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        XCTAssertEqual(files.active, "main.typ", "splitting leaves the first column active")
+        files.focus(second: true)
+        XCTAssertEqual(files.active, "a.typ")
+        XCTAssertEqual(files.primary, "main.typ")
+        files.focus(second: false)
+        XCTAssertEqual(files.active, "main.typ")
+    }
+
+    func testTabsAndNeighboursActOnTheActiveColumn() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        files.focus(second: true)
+        XCTAssertEqual(files.neighbor(by: 1), "b.typ", "counted from the file in the second column")
+        files.activate("b.typ")
+        XCTAssertEqual(files.secondary, "b.typ")
+        XCTAssertEqual(files.primary, "main.typ", "the first column keeps its file")
+        files.activate("main.typ")
+        XCTAssertEqual(files.secondary, "main.typ")
+        XCTAssertEqual(files.primary, "b.typ", "a file from the other column: they change places")
+    }
+
+    func testTheSecondColumnCannotBeActiveWithoutOne() throws {
+        let (files, root) = try project(["a.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.focus(second: true)
+        XCTAssertFalse(files.focusesSecondary)
+        XCTAssertEqual(files.active, "main.typ")
+    }
+
+    func testClosingTheSplitKeepsTheFileTheReaderWasIn() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        files.focus(second: true)
+        files.closeSplit()
+        XCTAssertNil(files.secondary)
+        XCTAssertFalse(files.focusesSecondary)
+        XCTAssertEqual(files.active, "a.typ")
+        XCTAssertEqual(files.primary, "a.typ")
+    }
+
+    func testClosingTheActiveSecondFileGoesBackToTheFirstColumn() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        files.focus(second: true)
+        XCTAssertTrue(files.close("a.typ"))
+        XCTAssertEqual(files.active, "main.typ")
+        XCTAssertFalse(files.focusesSecondary)
     }
 
     func testClosingTheSecondFileEndsTheSplitAndSoDoesLeavingOneFile() throws {

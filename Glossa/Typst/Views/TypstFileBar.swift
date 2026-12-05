@@ -36,7 +36,7 @@ struct TypstFileBar: View {
                         }
                     }
                 }
-                .onChange(of: files.active) { _, active in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active) } }
+                .onChange(of: files.primary) { _, active in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(active) } }
             }
             if let onToggleSplit {
                 Button(action: onToggleSplit) {
@@ -59,7 +59,7 @@ struct TypstFileBar: View {
     }
 
     private func tab(_ path: String, title: String, index: Int) -> some View {
-        let isActive = path == files.active
+        let isActive = path == files.primary
         let isDirty = files.buffer(for: path)?.isDirty == true
         let isMain = path == files.main
         return HStack(spacing: 6) {
@@ -116,7 +116,7 @@ struct TypstSecondaryFileBar: View {
     let onClose: () -> Void
 
     var body: some View {
-        let others = files.order.filter { $0 != files.active }
+        let others = files.order.filter { $0 != files.primary }
         let titles = Dictionary(uniqueKeysWithValues: zip(files.order, TypstProjectFiles.tabTitles(for: files.order)))
         HStack(spacing: 6) {
             Menu {

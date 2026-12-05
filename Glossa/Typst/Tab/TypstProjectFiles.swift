@@ -30,17 +30,22 @@ final class TypstProjectFiles {
     /// The open files, in the order they were opened (the main file first).
     private(set) var order: [String]
     private var buffers: [String: TypstBuffer]
-    /// The file being edited.
-    private(set) var active: String
-    /// The file in the second column, when the reader split the editor: an open file other than `active`.
+    /// The file in the first (left) column.
+    private(set) var primary: String
+    /// The file in the second column, when the reader split the editor: an open file other than `primary`.
     private(set) var secondary: String?
+    /// Whether the reader is working in the second column: the one last clicked is the active one.
+    private(set) var focusesSecondary = false
+
+    /// The file being edited: the one in the active column.
+    var active: String { focusesSecondary ? (secondary ?? primary) : primary }
 
     init(root: URL, main: String, mainBuffer: TypstBuffer) {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
         self.main = main
         order = [main]
         buffers = [main: mainBuffer]
-        active = main
+        primary = main
     }
 
     func buffer(for path: String) -> TypstBuffer? { buffers[path] }
@@ -103,10 +108,15 @@ final class TypstProjectFiles {
     func activate(_ path: String) -> Bool {
         let path = Self.normalized(path)
         guard buffers[path] != nil else { return false }
+        // The file goes in the active column; if it was in the other one, the two change places.
         let previous = active
-        active = path
-        // The file taken over by the first column was the second one's: they change places.
-        if secondary == path { secondary = previous == path ? nil : previous }
+        if focusesSecondary, secondary != nil {
+            if primary == path { primary = previous }
+            secondary = path
+        } else {
+            if secondary == path { secondary = previous }
+            primary = path
+        }
         return true
     }
 
@@ -115,7 +125,7 @@ final class TypstProjectFiles {
     func openToSide(_ path: String) -> Bool {
         let path = Self.normalized(path)
         guard buffers[path] != nil, order.count > 1 else { return false }
-        secondary = path == active ? neighbor(by: 1) : path
+        secondary = path == primary ? neighbor(by: 1) : path
         return true
     }
 
@@ -124,7 +134,15 @@ final class TypstProjectFiles {
     func splitEditor() -> Bool { openToSide(neighbor(by: 1)) }
 
     /// Back to one column.
-    func closeSplit() { secondary = nil }
+    func closeSplit() {
+        // The file the reader was working in stays.
+        primary = active
+        secondary = nil
+        focusesSecondary = false
+    }
+
+    /// The reader clicked into a column: it becomes the active one. Ignored for the second while there is none.
+    func focus(second: Bool) { focusesSecondary = second && secondary != nil }
 
     /// Closes a file. The main file stays, and so does one with unsaved changes (the caller asks the reader first and
     /// saves or `discard`s it). When the file being edited closes, the one opened before it takes over.
@@ -177,8 +195,11 @@ final class TypstProjectFiles {
         order.remove(at: index)
         buffers[path]?.onTextChange = nil
         buffers[path] = nil
-        if active == path { active = order[max(0, index - 1)] }
-        if secondary == path || secondary == active { secondary = nil }
+        if primary == path { primary = order[max(0, index - 1)] }
+        if secondary == path || secondary == primary {
+            secondary = nil
+            focusesSecondary = false
+        }
     }
 
     private static func normalized(_ path: String) -> String {

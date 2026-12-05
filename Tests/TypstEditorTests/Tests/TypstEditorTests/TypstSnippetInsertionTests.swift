@@ -194,6 +194,21 @@ final class TypstSnippetCommandTests: XCTestCase {
         XCTAssertEqual(view.string, "a")
     }
 
+    func testTheLastEditorToClaimThePortOwnsItAndTheOldOneCannotEmptyIt() {
+        let port = TypstSnippetPort()
+        let first = NSObject(), second = NSObject()
+        var hits: [String] = []
+        port.claim(by: first) { _ in hits.append("first") }
+        port.claim(by: second) { _ in hits.append("second") }
+        XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
+        XCTAssertEqual(hits, ["second"])
+        XCTAssertFalse(port.isClaimed(by: first))
+        port.release(by: first)
+        XCTAssertTrue(port.isAvailable, "an editor that does not own the port cannot empty it")
+        port.release(by: second)
+        XCTAssertFalse(port.isAvailable)
+    }
+
     func testThePortReachesTheEditorWhileItIsOnScreen() {
         let port = TypstSnippetPort()
         XCTAssertFalse(port.isAvailable)
@@ -206,10 +221,89 @@ final class TypstSnippetCommandTests: XCTestCase {
         window.contentView = scrollView
         scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
         controller.textView?.setSelectedRange(NSRange(location: 1, length: 0))
+        XCTAssertFalse(port.isAvailable, "the port is filled by the update that makes the editor the active one")
+        controller.update(scrollView, text: "x", fontSize: 14, topInset: 0, appearanceName: nil,
+                          reveal: SourceLineReveal(line: 0, token: 0), isActive: true)
         XCTAssertTrue(port.isAvailable)
         XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
         XCTAssertEqual(controller.textView?.string, "x\n#heading(level: 1, numbering: \"1.\")[Title]")
-        port.insert = nil
+        port.release(by: controller)
         XCTAssertFalse(port.isAvailable)
+    }
+
+    // MARK: Two columns
+
+    private func column(_ text: String, port: TypstSnippetPort, find: TypstFindDriver? = nil) -> (TypstSourceEditorController, NSScrollView, NSWindow) {
+        let controller = TypstSourceEditorController(buffer: TypstBuffer(text: text, fidelity: .utf8LF))
+        controller.snippetPort = port
+        controller.find = find
+        let scrollView = controller.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scrollView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
+        return (controller, scrollView, window)
+    }
+
+    func testOnlyTheActiveColumnTakesThePortAndTheClickedOneTakesItOver() {
+        let port = TypstSnippetPort()
+        let (left, leftView, w1) = column("L", port: port)
+        let (right, rightView, w2) = column("R", port: port)
+        _ = (w1, w2)
+        left.update(leftView, text: "L", fontSize: 14, topInset: 0, appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0), isActive: true)
+        right.update(rightView, text: "R", fontSize: 14, topInset: 0, appearanceName: nil, reveal: SourceLineReveal(line: 0, token: 0), isActive: false)
+        left.textView?.setSelectedRange(NSRange(location: 1, length: 0))
+        right.textView?.setSelectedRange(NSRange(location: 1, length: 0))
+        XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
+        XCTAssertTrue(left.textView!.string.hasPrefix("L\n#heading"), "the snippet went to the active column")
+        XCTAssertEqual(right.textView?.string, "R")
+        // The reader clicks into the right column: it claims the port straight away.
+        (right.textView as? TypstSourceTextView)?.onFocus?()
+        XCTAssertTrue(port.send(TypstSnippets.heading(level: 1)))
+        XCTAssertTrue(right.textView!.string.hasPrefix("R\n#heading"))
+    }
+
+    func testAColumnThatClosesDoesNotEmptyThePortOfTheOneThatTookItOver() {
+        let port = TypstSnippetPort()
+        let (left, _, w1) = column("L", port: port)
+        let (right, _, w2) = column("R", port: port)
+        _ = (w1, w2)
+        left.claimTargets()
+        right.claimTargets()
+        port.release(by: left)
+        XCTAssertTrue(port.isAvailable)
+    }
+
+    func testARequestForTheActiveColumnIsOnlyNotedByTheOther() {
+        let port = TypstSnippetPort()
+        let (left, leftView, w1) = column(String(repeating: "line\n", count: 200), port: port)
+        let (right, rightView, w2) = column(String(repeating: "line\n", count: 200), port: port)
+        _ = (w1, w2)
+        let text = String(repeating: "line\n", count: 200)
+        let request = SourceLineReveal(line: 150, token: 1)
+        let before = right.textView?.selectedRange().location
+        right.update(rightView, text: text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: request, isActive: false)
+        XCTAssertEqual(right.textView?.selectedRange().location, before, "the inactive column did not move")
+        left.update(leftView, text: text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: request, isActive: true)
+        XCTAssertEqual(left.textView?.selectedRange().location, 750, "the active one went to the line")
+        // Becoming active later does not replay the old request.
+        right.update(rightView, text: text, fontSize: 14, topInset: 0, appearanceName: nil, reveal: request, isActive: true)
+        XCTAssertEqual(right.textView?.selectedRange().location, before)
+    }
+
+    func testFocusingAnEditorTellsTheTabAndRetargetsFind() {
+        let port = TypstSnippetPort()
+        let find = TypstFindDriver { "" }
+        let (left, _, w1) = column("L", port: port, find: find)
+        let (right, _, w2) = column("R", port: port, find: find)
+        _ = (w1, w2)
+        var told: [String] = []
+        left.onFocus = { told.append("left") }
+        right.onFocus = { told.append("right") }
+        left.claimTargets()
+        XCTAssertTrue(find.isAttached(to: left))
+        (right.textView as? TypstSourceTextView)?.onFocus?()
+        XCTAssertEqual(told, ["right"])
+        XCTAssertTrue(find.isAttached(to: right))
+        XCTAssertFalse(find.isAttached(to: left))
     }
 }

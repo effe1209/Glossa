@@ -58,10 +58,16 @@ final class TypstFindDriver: FindReplacing {
 
     /// The editor that shows the source. It gets the highlights again if a search is open.
     func attach(_ target: any TypstFindTarget) {
+        // Another column took over: the one before stops showing matches, and the search runs on the new text.
+        let handedOver = self.target != nil && self.target !== target
+        if handedOver { self.target?.clearFindMatches() }
         self.target = target
+        if handedOver { sourceChanged() }
         guard hasResults, searchedSource == textProvider() else { return }
         target.showFindMatches(results, current: currentIndex, scrollToCurrent: false)
     }
+
+    func isAttached(to target: any TypstFindTarget) -> Bool { self.target === target }
 
     func detach(_ target: any TypstFindTarget) {
         if self.target === target { self.target = nil }

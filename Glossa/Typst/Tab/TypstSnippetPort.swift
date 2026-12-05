@@ -27,6 +27,24 @@ final class TypstSnippetPort {
         }
     }
 
+    /// The editor that filled the port last: with two columns, the one the reader works in.
+    @ObservationIgnored private weak var owner: AnyObject?
+
+    /// `owner` becomes the editor the menus insert into.
+    func claim(by owner: AnyObject, insert: @escaping (TypstSnippet) -> Void) {
+        self.owner = owner
+        self.insert = insert
+    }
+
+    func isClaimed(by owner: AnyObject) -> Bool { self.owner === owner && isAvailable }
+
+    /// Empties the port, unless another editor has taken it since.
+    func release(by owner: AnyObject) {
+        guard self.owner === owner else { return }
+        self.owner = nil
+        insert = nil
+    }
+
     /// Returns whether an editor took it.
     @discardableResult
     func send(_ snippet: TypstSnippet) -> Bool {

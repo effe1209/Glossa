@@ -39,6 +39,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
     var completionProvider: TypstCompletionProvider?
     /// Takes a paste that holds pictures. Set before the view is made.
     var pasteImage: ((NSPasteboard) -> Bool)?
+    /// Told when the reader goes into this editor (the other column, if any, stops being the active one).
+    var onFocus: (() -> Void)?
     private var lastFocusToken = 0
 
     init(buffer: TypstBuffer) {
@@ -108,20 +110,33 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
             underlines.attach(source)
             if let completionProvider { source.completion = TypstCompletionCoordinator(textView: source, provider: completionProvider) }
         }
-        find?.attach(self)
         if let source = textView as? TypstSourceTextView {
-            snippetPort?.insert = { [weak source] snippet in source?.insertSnippet(snippet) }
             source.pasteImage = pasteImage
+            source.onFocus = { [weak self] in
+                self?.claimTargets()
+                self?.onFocus?()
+            }
         }
         return scrollView
     }
 
-    /// Brings the view up to date with the buffer and the chrome around it.
+    /// Find and the menus' snippet port work on this editor from now on.
+    func claimTargets() {
+        guard let source = textView as? TypstSourceTextView else { return }
+        if find?.isAttached(to: self) != true { find?.attach(self) }
+        if let snippetPort, !snippetPort.isClaimed(by: self) {
+            snippetPort.claim(by: self) { [weak source] snippet in source?.insertSnippet(snippet) }
+        }
+    }
+
+    /// Brings the view up to date with the buffer and the chrome around it. `isActive`: this is the column the reader works
+    /// in; a request (reveal, selection, keyboard) addressed to the active column is only noted by the other one.
     func update(_ scrollView: NSScrollView, text: String, fontSize: CGFloat, topInset: CGFloat,
                 appearanceName: NSAppearance.Name?, reveal: SourceLineReveal,
                 selection: TypstSelectionRequest = TypstSelectionRequest(range: nil, token: 0),
-                underlines underlineSet: TypstUnderlineSet = .empty, focusToken: Int = 0) {
+                underlines underlineSet: TypstUnderlineSet = .empty, focusToken: Int = 0, isActive: Bool = true) {
         guard let textView else { return }
+        if isActive { claimTargets() }
         scrollView.appearance = appearanceName.flatMap { NSAppearance(named: $0) }
         scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
         let font = NSFont.monospacedSystemFont(ofSize: max(11, fontSize - 1), weight: .regular)
@@ -148,15 +163,15 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         }
         if focusToken != lastFocusToken {
             lastFocusToken = focusToken
-            textView.window?.makeFirstResponder(textView)
+            if isActive { textView.window?.makeFirstResponder(textView) }
         }
         if reveal.token != lastRevealToken {
             lastRevealToken = reveal.token
-            self.reveal(line: reveal.line, in: scrollView)
+            if isActive { self.reveal(line: reveal.line, in: scrollView) }
         }
         if selection.token != lastSelectionToken {
             lastSelectionToken = selection.token
-            if let range = selection.range { select(range, in: scrollView) }
+            if isActive, let range = selection.range { select(range, in: scrollView) }
         }
     }
 
@@ -273,6 +288,9 @@ struct TypstSourceEditor: NSViewRepresentable {
     var snippetPort: TypstSnippetPort?
     /// Takes a paste that holds pictures (see `TypstContent.pasteImage`).
     var pasteImage: ((NSPasteboard) -> Bool)?
+    /// Whether this is the column the reader works in (always, with one column), and what to do when the reader goes into it.
+    var isActive = true
+    var onFocus: (() -> Void)?
 
     func makeCoordinator() -> TypstSourceEditorController { TypstSourceEditorController(buffer: buffer) }
 
@@ -281,17 +299,19 @@ struct TypstSourceEditor: NSViewRepresentable {
         context.coordinator.completionProvider = completions
         context.coordinator.snippetPort = snippetPort
         context.coordinator.pasteImage = pasteImage
+        context.coordinator.onFocus = onFocus
         return context.coordinator.makeScrollView()
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TypstSourceEditorController) {
         coordinator.find?.detach(coordinator)
-        coordinator.snippetPort?.insert = nil
+        coordinator.snippetPort?.release(by: coordinator)
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.onFocus = onFocus
         context.coordinator.update(scrollView, text: text, fontSize: fontSize, topInset: topInset,
                                    appearanceName: appearanceName, reveal: reveal, selection: selection,
-                                   underlines: underlines, focusToken: focusToken)
+                                   underlines: underlines, focusToken: focusToken, isActive: isActive)
     }
 }

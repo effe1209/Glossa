@@ -208,6 +208,8 @@ struct TypstTabView: View {
             }
             // Two columns when the reader split the editor: each takes half of the source's width.
             let secondaryBuffer: TypstBuffer? = layout.showsSource ? content.projectFiles?.secondary.flatMap { content.projectFiles?.buffer(for: $0) } : nil
+            let firstBuffer: TypstBuffer = content.projectFiles.flatMap { $0.buffer(for: $0.primary) } ?? content.activeBuffer
+            let secondActive = secondaryBuffer != nil && content.projectFiles?.focusesSecondary == true
             let columnWidth = secondaryBuffer == nil ? sourceWidth : ((sourceWidth - 1) / 2).rounded(.down)
             ZStack(alignment: .leading) {
                 Color(nsColor: .textBackgroundColor).ignoresSafeArea()
@@ -225,40 +227,43 @@ struct TypstTabView: View {
                     if layout.showsSource {
                         // Tied to the content, so a different document gets a fresh editor.
                         TypstSourceEditor(
-                            buffer: content.activeBuffer,
-                            text: content.activeBuffer.text,
+                            buffer: firstBuffer,
+                            text: firstBuffer.text,
                             fontSize: Self.sourceFontSize,
                             topInset: topInset + fileBarHeight,
                             appearanceName: nil,
                             reveal: reveal,
                             selection: selection,
-                            underlines: content.underlineSet,
+                            underlines: content.underlineSet(forFile: content.projectFiles?.primary),
                             find: content.find,
                             focusToken: sourceFocusToken,
                             completions: content.completionProvider,
                             snippetPort: content.snippets,
-                            pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false }
+                            pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false },
+                            isActive: !secondActive,
+                            onFocus: { [weak content] in content?.focusColumn(second: false) }
                         )
-                        .id(ObjectIdentifier(content.activeBuffer))
+                        .id(ObjectIdentifier(firstBuffer))
                         .frame(width: columnWidth)
                     }
                     if let secondaryBuffer {
                         Divider()
-                        // A lighter editor than the first: no completions, snippets or diagnostics (those follow the file being edited).
                         TypstSourceEditor(
                             buffer: secondaryBuffer,
                             text: secondaryBuffer.text,
                             fontSize: Self.sourceFontSize,
                             topInset: topInset + fileBarHeight,
                             appearanceName: nil,
-                            reveal: SourceLineReveal(line: 0, token: 0),
-                            selection: TypstSelectionRequest(range: nil, token: 0),
-                            underlines: .empty,
-                            find: nil,
-                            focusToken: 0,
-                            completions: nil,
-                            snippetPort: nil,
-                            pasteImage: nil
+                            reveal: reveal,
+                            selection: selection,
+                            underlines: content.underlineSet(forFile: content.projectFiles?.secondary),
+                            find: content.find,
+                            focusToken: sourceFocusToken,
+                            completions: content.completionProvider,
+                            snippetPort: content.snippets,
+                            pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false },
+                            isActive: secondActive,
+                            onFocus: { [weak content] in content?.focusColumn(second: true) }
                         )
                         .id(ObjectIdentifier(secondaryBuffer))
                         .frame(width: columnWidth)
@@ -283,7 +288,7 @@ struct TypstTabView: View {
                         .allowsHitTesting(false)
                 }
                 if let files = content.projectFiles, layout.showsSource {
-                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) }, onMove: { moveFile($0, to: $1) },
+                    TypstFileBar(files: files, onSelect: { content.focusColumn(second: false); openFile($0) }, onClose: { closeFile($0) }, onMove: { moveFile($0, to: $1) },
                                  onToggleSplit: { toggleSplit() }, onOpenToSide: { openToSide($0) })
                         .frame(width: columnWidth)
                         .offset(x: explorerWidth)

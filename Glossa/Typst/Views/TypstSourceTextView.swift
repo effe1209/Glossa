@@ -385,6 +385,15 @@ final class TypstSourceTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    /// Told when this view takes the keyboard: with two columns, the one the reader works in becomes the active one.
+    var onFocus: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onFocus?() }
+        return accepted
+    }
+
     override func resignFirstResponder() -> Bool {
         completion?.dismiss()
         return super.resignFirstResponder()

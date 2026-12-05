@@ -150,8 +150,11 @@ final class TypstContent {
 
     /// What the source underlines: the problems of the latest compilation that point into this
     /// document's own file (one inside another project file or a package is not in this text).
-    var underlineSet: TypstUnderlineSet {
-        let main = projectFiles?.active ?? buffer.url?.lastPathComponent ?? TypstCompilationDriver.untitledMainFile
+    var underlineSet: TypstUnderlineSet { underlineSet(forFile: projectFiles?.active) }
+
+    /// The same for the column showing `file` (the project's second column has its own).
+    func underlineSet(forFile file: String?) -> TypstUnderlineSet {
+        let main = file ?? buffer.url?.lastPathComponent ?? TypstCompilationDriver.untitledMainFile
         let marks = diagnostics.items.compactMap { item -> TypstDiagnosticMark? in
             guard item.file == main, let range = item.utf16Range else { return nil }
             return TypstDiagnosticMark(range: range, isError: item.severity == .error)
@@ -384,6 +387,13 @@ final class TypstContent {
         files.activate(files.neighbor(by: step))
         compilation?.activeBuffer = files.activeBuffer
         return true
+    }
+
+    /// The reader went into the first or the second column: it becomes the active one, and the compiler follows its file.
+    func focusColumn(second: Bool) {
+        guard let files = projectFiles else { return }
+        files.focus(second: second)
+        compilation?.activeBuffer = files.activeBuffer
     }
 
     /// Why the last `showFile` failed.

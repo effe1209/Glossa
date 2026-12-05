@@ -255,6 +255,19 @@ final class TypstFindDriverTests: XCTestCase {
         XCTAssertEqual(second.shown.last?.scroll, false)
     }
 
+    func testAnotherColumnTakingOverSilencesTheFirstAndSearchesItsText() async throws {
+        let (driver, first) = rig("x x")
+        driver.setQuery("x"); driver.runSearch()
+        let second = FakeTarget(text: "x x")
+        driver.attach(second)
+        XCTAssertEqual(first.cleared, 1, "the column that lost the search stops showing matches")
+        XCTAssertTrue(driver.isAttached(to: second))
+        XCTAssertFalse(driver.isAttached(to: first))
+        let count = first.shown.count
+        driver.next()
+        XCTAssertEqual(first.shown.count, count)
+    }
+
     func testADetachedEditorHearsNothingMore() {
         let (driver, target) = rig("x")
         driver.setQuery("x"); driver.runSearch()
