@@ -34,6 +34,8 @@ struct TypstDiagnosticsBar: View {
     var onLocate: (TypstDiagnosticItem) -> Void = { _ in }
     /// The reader chose Try Again on a problem that a package may fix (it was not downloaded).
     var onRetry: () -> Void = {}
+    /// The reader chose Font Settings… on an unknown font.
+    var onFontSettings: () -> Void = {}
 
     private var navigator: TypstDiagnosticNavigator { TypstDiagnosticNavigator(store: store, onSelect: onSelect) }
 
@@ -55,6 +57,11 @@ struct TypstDiagnosticsBar: View {
                         Button("Try Again") { onRetry() }
                             .buttonStyle(.borderless)
                             .help("Compile again, fetching the package if downloads are allowed")
+                    }
+                    if item.quickActions.contains(.openFontSettings) {
+                        Button("Font Settings…") { onFontSettings() }
+                            .buttonStyle(.borderless)
+                            .help("Add a folder of fonts, or see where documents can find them")
                     }
                     stepButton("chevron.left", label: "Previous Problem", direction: .previous)
                     stepButton("chevron.right", label: "Next Problem", direction: .next)

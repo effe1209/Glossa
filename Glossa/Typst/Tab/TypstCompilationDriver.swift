@@ -40,24 +40,25 @@ actor TypstEngineProvider {
                           allowsNetwork: environment.cacheDirectory != nil && environment.allowsNetwork)
     }
 
-    func engine(environment: TypstPackageEnvironment = .none) async throws -> TypstEngine {
-        if defaultKey != environment.key { defaultKey = environment.key; defaultTask = nil }
+    func engine(environment: TypstPackageEnvironment = .none, userFonts: TypstUserFonts = .none) async throws -> TypstEngine {
+        let key = environment.key + "\n" + userFonts.signature
+        if defaultKey != key { defaultKey = key; defaultTask = nil }
         if defaultTask == nil {
-            defaultTask = Task.detached(priority: .userInitiated) { try TypstEngine(config: Self.config(environment, fonts: [])) }
+            defaultTask = Task.detached(priority: .userInitiated) { try TypstEngine(config: Self.config(environment, fonts: userFonts.folders)) }
         }
         do { return try await defaultTask!.value } catch { defaultTask = nil; throw error }
     }
 
     /// The engine for a project at `root`: with its `fonts` folder when it has one.
-    func engine(forProjectAt root: URL, environment: TypstPackageEnvironment = .none) async throws -> TypstEngine {
+    func engine(forProjectAt root: URL, environment: TypstPackageEnvironment = .none, userFonts: TypstUserFonts = .none) async throws -> TypstEngine {
         let located = await Task.detached(priority: .userInitiated) { () -> (URL, String)? in
             guard let folder = TypstProjectFonts.folder(in: root) else { return nil }
             return (folder, TypstProjectFonts.signature(of: folder))
         }.value
-        guard let (folder, signature) = located else { return try await engine(environment: environment) }
-        let key = environment.key + "\n" + folder.path + "\n" + signature
+        guard let (folder, signature) = located else { return try await engine(environment: environment, userFonts: userFonts) }
+        let key = environment.key + "\n" + userFonts.signature + "\n" + folder.path + "\n" + signature
         if projectTasks[key] == nil {
-            projectTasks[key] = Task.detached(priority: .userInitiated) { try TypstEngine(config: Self.config(environment, fonts: [folder])) }
+            projectTasks[key] = Task.detached(priority: .userInitiated) { try TypstEngine(config: Self.config(environment, fonts: [folder] + userFonts.folders)) }
         }
         order.removeAll { $0 == key }
         order.append(key)
@@ -72,7 +73,7 @@ final class TypstCompilationDriver {
 
     /// The compiler the app uses: the shared engine's world over the project folder.
     nonisolated static let defaultCompilerFactory: CompilerFactory = { location in
-        let engine = try await TypstEngineProvider.shared.engine(forProjectAt: location.root, environment: .standard())
+        let engine = try await TypstEngineProvider.shared.engine(forProjectAt: location.root, environment: .standard(), userFonts: TypstUserFontFolders.shared.fonts())
         return try engine.makeWorld(root: location.root, main: location.main)
     }
 
@@ -114,7 +115,7 @@ final class TypstCompilationDriver {
     /// show. A compiler made again (a fonts folder changed, the tab lost track of the disk) therefore numbers from where the last
     /// one stopped.
     private var generationBase = 0
-    private var packageSettingsObserver: NSObjectProtocol?
+    private var packageSettingsObservers: [NSObjectProtocol] = []
     private var latestGeneration = 0
 
     /// Whether compiling has begun for this tab.
@@ -137,12 +138,14 @@ final class TypstCompilationDriver {
         self.makeCompiler = makeCompiler
         self.config = config
         self.setCompiling = setCompiling
-        packageSettingsObserver = NotificationCenter.default.addObserver(forName: TypstPackageEnvironment.changedNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.packageSettingsChanged() }
+        packageSettingsObservers = [TypstPackageEnvironment.changedNotification, TypstUserFontFolders.changedNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.packageSettingsChanged() }
+            }
         }
     }
 
-    /// Downloads were allowed or turned off: the compiler is made again so that it follows, and what failed for want of a package is tried again.
+    /// Downloads were allowed or turned off, or a font folder was added or removed: the compiler is made again so that it follows, and what failed for want of a package is tried again.
     private func packageSettingsChanged() {
         guard hasStarted, !isStopped else { return }
         start(firstRequest: .manual)
@@ -291,8 +294,8 @@ final class TypstCompilationDriver {
     /// Ends compiling for good. A compilation already running finishes on its own and is discarded.
     func stop() {
         isStopped = true
-        if let packageSettingsObserver { NotificationCenter.default.removeObserver(packageSettingsObserver) }
-        packageSettingsObserver = nil
+        packageSettingsObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        packageSettingsObservers = []
         stopRunning()
         hasStarted = false
         removeScratch()

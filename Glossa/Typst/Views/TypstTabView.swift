@@ -17,6 +17,7 @@ struct TypstTabView: View {
     @Binding var showingSearch: Bool
     let searchFocusRequest: Int
     let tabManager: TabManager
+    @Environment(\.openSettings) private var openSettings
 
     init(tabID: UUID, content: TypstContent, isActive: Bool = true, showingSearch: Binding<Bool> = .constant(false),
          searchFocusRequest: Int = 0, tabManager: TabManager) {
@@ -60,7 +61,7 @@ struct TypstTabView: View {
             }, onLocate: { item in
                 if let file = item.file, content.projectFiles != nil, file != content.projectFiles?.active { openFile(file) }
                 if let message = content.locateMissingFile(for: item) { tabManager.postTransientToast(message, duration: 4) }
-            }, onRetry: { content.compileNow() })
+            }, onRetry: { content.compileNow() }, onFontSettings: { SettingsPaneRequest.request(.typst); openSettings() })
         }
         .task { content.beginCompiling() }
         .task { openExplorerIfProject() }

@@ -28,6 +28,10 @@ struct SettingsView: View {
                 .background(SettingsWindowAccessor())
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .onAppear { if let pane = SettingsPaneRequest.take() { selectedPane = pane } }
+        .onReceive(NotificationCenter.default.publisher(for: SettingsPaneRequest.notification)) { _ in
+            if let pane = SettingsPaneRequest.take() { selectedPane = pane }
+        }
     }
 
     private var sidebar: some View {

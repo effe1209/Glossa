@@ -112,3 +112,21 @@ enum SettingsSearch {
         return settings + shortcuts
     }
 }
+
+/// Asks the Settings window to show a pane (from somewhere else in the app): the window may not be open yet, so the request waits to be taken.
+enum SettingsPaneRequest {
+    static let notification = Notification.Name("glossa.settings.showPane")
+    private static var pending: SettingsPane?
+
+    @MainActor
+    static func request(_ pane: SettingsPane) {
+        pending = pane
+        NotificationCenter.default.post(name: notification, object: nil)
+    }
+
+    @MainActor
+    static func take() -> SettingsPane? {
+        defer { pending = nil }
+        return pending
+    }
+}

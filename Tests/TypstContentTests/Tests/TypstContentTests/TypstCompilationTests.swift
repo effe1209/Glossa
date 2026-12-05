@@ -1238,6 +1238,29 @@ final class TypstProjectDiskTests: XCTestCase {
         XCTAssertEqual(factory.locations.count, 1)
     }
 
+    func testAddingAFontFolderMakesTheCompilerAgain() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        let before = factory.compiler.compiles
+        NotificationCenter.default.post(name: TypstUserFontFolders.changedNotification, object: nil)
+        await eventually { factory.locations.count == 2 }
+        await eventually { factory.compiler.compiles > before }
+        content.cleanup()
+    }
+
+    func testAStoppedTabIgnoresFontFolderChanges() async throws {
+        let factory = Factory()
+        let content = try project(factory: factory)
+        content.beginCompiling()
+        await eventually { factory.compiler.compiles >= 1 }
+        content.cleanup()
+        NotificationCenter.default.post(name: TypstUserFontFolders.changedNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(factory.locations.count, 1)
+    }
+
     func testAChangeInTheFontsFolderMakesTheCompilerAgain() async throws {
         let factory = Factory()
         let content = try project(factory: factory)
