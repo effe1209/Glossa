@@ -71,7 +71,10 @@ struct TypstPreviewView: NSViewRepresentable {
     /// Lets the dismantle step hand the view back to the coordinator.
     final class Handle {
         let model: TypstPreviewCoordinator
+        /// Admits a pinch on the preview as the reader's own zoom (it then no longer fits the width).
+        var pinchMonitor: Any?
         init(_ model: TypstPreviewCoordinator) { self.model = model }
+        deinit { if let pinchMonitor { NSEvent.removeMonitor(pinchMonitor) } }
     }
 
     func makeCoordinator() -> Handle { Handle(coordinator) }
@@ -96,12 +99,17 @@ struct TypstPreviewView: NSViewRepresentable {
         // A double click or ⌘-click shows where the text came from in the source.
         pdfView.onSourceJump = { [weak coordinator] page, point in coordinator?.sourceClick(on: page, at: point) }
         coordinator.attach(pdfView)
+        context.coordinator.pinchMonitor = NSEvent.addLocalMonitorForEvents(matching: .magnify) { [weak pdfView] event in
+            if let pdfView, event.window === pdfView.window { _ = pdfView.beginUserMagnification(with: event) }
+            return event
+        }
         return TypstPreviewContainer(host: PDFViewHost(pdfView: pdfView))
     }
 
     func updateNSView(_ container: TypstPreviewContainer, context: Context) {}
 
     static func dismantleNSView(_ container: TypstPreviewContainer, coordinator: Handle) {
+        if let monitor = coordinator.pinchMonitor { NSEvent.removeMonitor(monitor); coordinator.pinchMonitor = nil }
         coordinator.model.detach(container.host.pdfView)
     }
 }

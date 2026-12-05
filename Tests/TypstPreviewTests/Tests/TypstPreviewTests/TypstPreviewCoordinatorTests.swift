@@ -521,6 +521,24 @@ final class TypstPreviewCoordinatorTests: XCTestCase {
         XCTAssertEqual(surface.view.scaleFactor, 0.8, accuracy: 0.001)
     }
 
+    func testTheZoomLabelSaysFitOrThePercent() async {
+        XCTAssertEqual(TypstPreviewCoordinator.zoomLabel(autoScales: true, scale: 1.7), "Fit")
+        XCTAssertEqual(TypstPreviewCoordinator.zoomLabel(autoScales: false, scale: 1.25), "125%")
+        XCTAssertEqual(TypstPreviewCoordinator.zoomLabel(autoScales: false, scale: 0.804), "80%")
+        XCTAssertEqual(TypstPreviewCoordinator.zoomLabel(autoScales: false, scale: 0.809), "81%", "rounded, not cut")
+        let (coordinator, surface) = await shown()
+        surface.view.scaleFactor = 1
+        coordinator.zoomIn()
+        XCTAssertEqual(coordinator.zoomLabel, "125%")
+        coordinator.fitWidth()
+        XCTAssertEqual(coordinator.zoomLabel, "Fit")
+        XCTAssertNil(TypstPreviewCoordinator().zoomLabel, "no document, no control")
+        let bare = TypstPreviewCoordinator()
+        let empty = Surface()
+        bare.attach(empty.view)
+        XCTAssertNil(bare.zoomLabel, "a view with no document yet shows no control either")
+    }
+
     func testTheLimitsHoldAfterEveryDocument() async {
         let (coordinator, surface) = await shown()
         coordinator.scaleLimits = 0.5...3

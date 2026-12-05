@@ -290,6 +290,15 @@ final class TypstPreviewCoordinator {
     var canResetZoom: Bool { zoomableView.map { $0.autoScales || abs($0.scaleFactor - 1) > 0.001 } ?? false }
     var canFitWidth: Bool { zoomableView.map { !$0.autoScales } ?? false }
 
+    /// What the zoom control shows: "Fit" while the width is fitted, else the scale in percent; nil with no document.
+    var zoomLabel: String? {
+        zoomableView.map { Self.zoomLabel(autoScales: $0.autoScales, scale: $0.scaleFactor) }
+    }
+
+    static func zoomLabel(autoScales: Bool, scale: CGFloat) -> String {
+        autoScales ? "Fit" : "\(Int((scale * 100).rounded()))%"
+    }
+
     func zoomIn() { zoom(by: Self.zoomStep) }
     func zoomOut() { zoom(by: 1 / Self.zoomStep) }
 

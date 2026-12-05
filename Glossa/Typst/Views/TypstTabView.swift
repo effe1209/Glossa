@@ -216,6 +216,7 @@ struct TypstTabView: View {
                         TypstPreviewView(coordinator: content.preview)
                             .padding(.top, topInset)
                             .frame(maxWidth: .infinity)
+                            .overlay(alignment: .bottomTrailing) { TypstZoomControl(preview: content.preview).padding(14) }
                     }
                 }
                 if layout.showsSource {
