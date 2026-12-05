@@ -63,6 +63,17 @@ final class TypstSnippetInsertionPlanTests: XCTestCase {
         XCTAssertEqual(slices(text, ph), ["80%", "Caption", "fig-label"])
     }
 
+    func testBoldAndItalicWrapTheSelectionOrOfferAWord() {
+        let bold = TypstSnippets.snippet(withID: "bold")!, italic = TypstSnippets.snippet(withID: "italic")!
+        XCTAssertEqual(apply(bold, to: "a [word] b").text, "a *word* b")
+        XCTAssertEqual(apply(italic, to: "a [word] b").text, "a _word_ b")
+        let empty = apply(bold, to: "a | b")
+        XCTAssertEqual(empty.text, "a *text* b")
+        XCTAssertEqual(slices(empty.text, empty.placeholders), ["text"], "the word to type over is selected")
+        XCTAssertEqual(TypstSnippets.snippet(forTrigger: "bold")?.id, "bold")
+        XCTAssertEqual(TypstSnippets.snippet(forTrigger: "it")?.id, "italic")
+    }
+
     func testTheSelectionGoesIntoItsSlot() {
         let (heading, hph) = apply(TypstSnippets.heading(level: 1), to: "[Intro]")
         XCTAssertEqual(heading, "#heading(level: 1, numbering: \"1.\")[Intro]")

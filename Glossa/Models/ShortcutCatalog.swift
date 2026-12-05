@@ -202,12 +202,14 @@ enum ShortcutCatalog {
         ShortcutAction(id: "copySelectionToNote", title: "Copy Selection to Note", category: .markdown, defaultShortcut: ShortcutModel(key: "m", shift: true, control: true), scope: .pdf),
         ShortcutAction(id: "copyDocumentAsMarkdown", title: "Copy Document as Markdown", category: .markdown, defaultShortcut: ShortcutModel(key: "m", shift: true, option: true), scope: .pdf),
 
-        // Typst: ⌘B is Bold in a note, so the two never meet.
-        ShortcutAction(id: "typstCompile", title: "Compile", category: .typst, defaultShortcut: ShortcutModel(key: "b"), scope: .typst),
+        // Typst: ⌘R compiles (⌘R rotates a PDF, a different scope), so that ⌘B and ⌘I are Bold and Italic here as in a note.
+        ShortcutAction(id: "typstCompile", title: "Compile", category: .typst, defaultShortcut: ShortcutModel(key: "r"), scope: .typst),
         ShortcutAction(id: "typstExportPDF", title: "Export PDF", category: .typst, defaultShortcut: ShortcutModel(key: "e", control: true), scope: .typst),
         ShortcutAction(id: "typstShowInPreview", title: "Show in Preview", category: .typst, defaultShortcut: ShortcutModel(key: "p", option: true), scope: .typst),
         // Insert menu. The keys are the ones a note uses for the same thing (headings ⌥⌘1–3, lists ⇧⌘8 and ⇧⌘7,
         // table ⌥⌘T, link ⌘K, formulas ⌘E and ⇧⌘E): the scopes do not meet, so they never collide.
+        insert("bold", "Bold", ShortcutModel(key: "b")),
+        insert("italic", "Italic", ShortcutModel(key: "i")),
         insert("heading1", "Insert Heading 1", ShortcutModel(key: "1", option: true)),
         insert("heading2", "Insert Heading 2", ShortcutModel(key: "2", option: true)),
         insert("heading3", "Insert Heading 3", ShortcutModel(key: "3", option: true)),

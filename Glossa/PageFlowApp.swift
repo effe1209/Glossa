@@ -719,6 +719,8 @@ struct GlossaApp: App {
     @ViewBuilder
     private var insertMenuContent: some View {
         let typst = focusedTabManager?.activeTypstContent
+        ForEach(TypstSnippets.fixed.filter { ["bold", "italic"].contains($0.id) }) { insertButton($0, in: typst) }
+        Divider()
         Menu("Heading") {
             ForEach(Array(TypstSnippets.headingLevels), id: \.self) { level in
                 insertButton(TypstSnippets.heading(level: level), in: typst)
@@ -832,7 +834,7 @@ struct GlossaApp: App {
 
         Divider()
 
-        // A Typst document: ⌘B, which is Bold in a note.
+        // A Typst document: ⌘R (⌘B and ⌘I are Bold and Italic, as in a note).
         let typstContent = focusedTabManager?.activeTypstContent
         Button("Compile Typst Document") {
             typstContent?.compileNow()
@@ -875,7 +877,8 @@ struct GlossaApp: App {
         Button("Rotate Clockwise") {
             pdfManager?.rotateClockwise()
         }
-        .keyboardShortcut(for: "rotateClockwise")
+        // ⌘R compiles in a Typst tab (Rotate does nothing there): a key belongs to one menu item at a time.
+        .keyboardShortcut(focusedTabManager?.activeTypstContent == nil ? ShortcutModel.current(for: "rotateClockwise") : nil)
         .disabled(!pdfPermissions.editPages)
 
         Button("Rotate Counter-Clockwise") {

@@ -104,6 +104,10 @@ enum TypstSnippets {
     // MARK: Fixed
 
     static let fixed: [TypstSnippet] = [
+        TypstSnippet(id: "bold", title: "Bold", detail: "Strong text.",
+                     category: .content, trigger: "bold", template: "*${text}*", selectionPlaceholder: 0),
+        TypstSnippet(id: "italic", title: "Italic", detail: "Emphasized text.",
+                     category: .content, trigger: "it", template: "_${text}_", selectionPlaceholder: 0),
         TypstSnippet(id: "bullets", title: "Bulleted list", detail: "A list with a bullet for each item.",
                      category: .structure, trigger: "ul", template: "- ${Item}\n- ${Item}\n- ${Item}",
                      placement: .block, selectionPlaceholder: 0),

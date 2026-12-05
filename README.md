@@ -55,7 +55,7 @@ It is meant for people who work from documents: you read a paper, mark the passa
 ### Typst editor
 
 - **Source and preview**: a `.typ` file opens in a tab with the source on one side and the compiled PDF on the other. Choose Source Only, Source and Preview or Preview Only from the toolbar.
-- **Compile**: Typst compiles in the app, with no Typst installation needed. It runs as you type and on demand with Compile (⌘B), and the toolbar shows how the last compilation went.
+- **Compile**: Typst compiles in the app, with no Typst installation needed. It runs as you type and on demand with Compile (⌘R), and the toolbar shows how the last compilation went.
 - **Previous preview stays on screen**: while a new version is drawn, and after a failed compile, the last good preview stays visible and is marked as out of date.
 - **Problems**: errors and warnings are listed in a bar under the editor, with Next and Previous Problem and a click to jump to the line in the source.
 - **Zoom and position**: the preview has zoom controls and keeps your page and position across updates.
