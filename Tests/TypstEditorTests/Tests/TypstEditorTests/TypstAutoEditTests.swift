@@ -218,6 +218,34 @@ final class TypstAutoEditInViewTests: XCTestCase {
         XCTAssertEqual(rig.text, "a\nb\nc", "Shift-Tab takes the level off")
     }
 
+    private func marks(_ rig: Rig) -> [NSRange]? { (rig.textView as? TypstSourceTextView)?.bracketSpans }
+
+    func testTheCaretNextToABracketMarksItAndItsPartner() {
+        let rig = Rig(text: "f(ab)", caret: 0)
+        rig.textView.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertEqual(marks(rig), [NSRange(location: 1, length: 1), NSRange(location: 4, length: 1)])
+        rig.textView.setSelectedRange(NSRange(location: 3, length: 0))
+        XCTAssertEqual(marks(rig), [])
+    }
+
+    func testTheBracketUnderTheMouseWinsOverTheCaretsAndLetsGo() {
+        let rig = Rig(text: "(a) [b]", caret: 0)
+        rig.textView.setSelectedRange(NSRange(location: 1, length: 0))
+        XCTAssertEqual(marks(rig)?.first, NSRange(location: 0, length: 1))
+        (rig.textView as? TypstSourceTextView)?.hover(bracketAt: 4)
+        XCTAssertEqual(marks(rig), [NSRange(location: 4, length: 1), NSRange(location: 6, length: 1)])
+        (rig.textView as? TypstSourceTextView)?.hover(bracketAt: nil)
+        XCTAssertEqual(marks(rig)?.first, NSRange(location: 0, length: 1))
+    }
+
+    func testTypingTheCloserMarksThePairAtOnce() {
+        let rig = Rig(text: "(a", caret: 2)
+        rig.textView.insertText("]", replacementRange: NSRange(location: 2, length: 0))
+        XCTAssertEqual(marks(rig), [], "a closer of another kind has no partner")
+        rig.textView.insertText(")", replacementRange: NSRange(location: 3, length: 0))
+        XCTAssertEqual(marks(rig)?.count, 2)
+    }
+
     func testTabOnACaretStillTypesATab() {
         let rig = Rig(text: "ab", caret: 1)
         rig.textView.insertTab(nil)

@@ -180,6 +180,7 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         buffer.cursorOffset = textView.selectedRange().location
         (textView as? TypstSourceTextView)?.completion?.selectionChanged()
         (textView as? TypstSourceTextView)?.snippetSelectionChanged()
+        (textView as? TypstSourceTextView)?.refreshBracketMatch()
     }
 
     private func syncBufferFromView() {

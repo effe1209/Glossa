@@ -31,6 +31,74 @@ final class TypstSourceTextView: NSTextView {
         didSet { if matchSpans != oldValue { needsDisplay = true } }
     }
 
+    /// The two brackets that belong together, softly marked: the pair under the mouse, else the one beside the caret.
+    private(set) var bracketSpans: [NSRange] = [] {
+        didSet { if bracketSpans != oldValue { needsDisplay = true } }
+    }
+    private var hoveredBracket: Int?
+
+    /// The bracket under the mouse (nil when none): its pair is marked instead of the caret's.
+    func hover(bracketAt index: Int?) {
+        hoveredBracket = index
+        refreshBracketMatch()
+    }
+
+    static var bracketColor: NSColor { NSColor.controlAccentColor.withAlphaComponent(0.35) }
+
+    /// Recomputes the marked pair from the mouse and the caret; called when either or the text changes.
+    func refreshBracketMatch() {
+        let text = string as NSString
+        let found = hoveredBracket.flatMap { TypstBracketMatch.pair(in: text, at: $0) }
+            ?? TypstBracketMatch.pair(in: text, caret: selectedRange())
+        bracketSpans = found.map { [$0.0, $0.1] } ?? []
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        refreshBracketMatch()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self && area.userInfo?["typstBrackets"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: ["typstBrackets": true]))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        let nearest = characterIndexForInsertion(at: point)
+        let text = string as NSString
+        hoveredBracket = [nearest, nearest - 1].first { index in
+            guard index >= 0, index < text.length, TypstBracketMatch.pair(in: text, at: index) != nil,
+                  let rect = Self.rect(of: NSRange(location: index, length: 1), in: self) else { return false }
+            return rect.contains(point)
+        }
+        hover(bracketAt: hoveredBracket)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hover(bracketAt: nil)
+    }
+
+    private func drawBrackets(in dirtyRect: NSRect) {
+        guard !bracketSpans.isEmpty, let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        let origin = textContainerOrigin
+        Self.bracketColor.setFill()
+        for range in bracketSpans {
+            guard let start = content.location(content.documentRange.location, offsetBy: range.location),
+                  let end = content.location(start, offsetBy: range.length),
+                  let textRange = NSTextRange(location: start, end: end) else { continue }
+            layout.enumerateTextSegments(in: textRange, type: .standard, options: []) { _, frame, _, _ in
+                let rect = frame.offsetBy(dx: origin.x, dy: origin.y)
+                if rect.intersects(dirtyRect) { NSBezierPath(roundedRect: rect.insetBy(dx: -1, dy: 1), xRadius: 2, yRadius: 2).fill() }
+                return true
+            }
+        }
+    }
+
     /// `range` was replaced by `replacementLength` units: the spans follow their text. What is left of a span
     /// the edit cut into stays; what was inserted is not part of any.
     func noteEdit(range: NSRange, replacementLength: Int) {
@@ -73,6 +141,7 @@ final class TypstSourceTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawMatches(in: rect)
+        drawBrackets(in: rect)
         drawPlaceholders(in: rect)
     }
 
