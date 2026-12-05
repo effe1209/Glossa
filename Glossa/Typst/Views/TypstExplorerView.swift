@@ -50,6 +50,17 @@ final class TypstExplorerModel {
         }
     }
 
+    /// Opens the folders above `path`, so that the file there is in view.
+    func reveal(_ path: String) {
+        var parts = path.split(separator: "/").map(String.init)
+        parts.removeLast()
+        var folder = ""
+        for part in parts {
+            folder = folder.isEmpty ? part : folder + "/" + part
+            if expanded.insert(folder).inserted { loaded[folder] = TypstFileTree.children(of: folder, in: root) }
+        }
+    }
+
     /// The rows to draw, in order, with how deep each is.
     var rows: [(node: TypstFileNode, depth: Int)] {
         var result: [(TypstFileNode, Int)] = []
@@ -62,6 +73,18 @@ final class TypstExplorerModel {
         add("", depth: 0)
         return result
     }
+}
+
+/// What the reader asked of a file or folder in the explorer's menu. Folders are paths from the root ("" is the root).
+enum TypstExplorerAction: Equatable {
+    case newFile(folder: String)
+    case newFolder(folder: String)
+    case rename(String)
+    case duplicate(String)
+    case copy(String)
+    case paste(folder: String)
+    case reveal(String)
+    case trash(String)
 }
 
 struct TypstExplorerView: View {
@@ -80,13 +103,31 @@ struct TypstExplorerView: View {
     let topInset: CGFloat
     /// The reader clicked a file that can be opened.
     var onOpen: (String) -> Void = { _ in }
+    /// The reader chose something in a menu.
+    var onAction: (TypstExplorerAction) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.spacingXS) {
-            GlassSidebarTitle(text: projectName)
-                .padding(.leading, DesignTokens.spacingMD)
-                .padding(.trailing, DesignTokens.spacingSM)
-                .padding(.top, topInset + DesignTokens.spacingSM)
+            HStack(spacing: 4) {
+                GlassSidebarTitle(text: projectName)
+                Spacer(minLength: 0)
+                Menu {
+                    Button("New Typst File…") { onAction(.newFile(folder: "")) }
+                    Button("New Folder…") { onAction(.newFolder(folder: "")) }
+                    Divider()
+                    Button("Paste") { onAction(.paste(folder: "")) }
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("New file or folder in the project folder")
+                .accessibilityLabel("New")
+            }
+            .padding(.leading, DesignTokens.spacingMD)
+            .padding(.trailing, DesignTokens.spacingSM)
+            .padding(.top, topInset + DesignTokens.spacingSM)
             GlassSidebarList {
                 let rows = model.rows
                 if rows.isEmpty {
@@ -95,13 +136,19 @@ struct TypstExplorerView: View {
                 ForEach(rows, id: \.node.id) { row in
                     TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
                                      isMain: row.node.path == mainFile, isActive: row.node.path == activeFile,
-                                     badge: badges[row.node.path], imageURL: row.node.isViewableImage ? model.root.appendingPathComponent(row.node.path) : nil) {
+                                     badge: badges[row.node.path], imageURL: row.node.isViewableImage ? model.root.appendingPathComponent(row.node.path) : nil,
+                                     onAction: onAction) {
                         if row.node.isExpandable { model.toggle(row.node) } else if row.node.isEditable { onOpen(row.node.path) }
                     }
                 }
             }
         }
         .background(.bar)
+        .contextMenu {
+            Button("New Typst File…") { onAction(.newFile(folder: "")) }
+            Button("New Folder…") { onAction(.newFolder(folder: "")) }
+            Button("Paste") { onAction(.paste(folder: "")) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Project files")
     }
@@ -116,6 +163,7 @@ private struct TypstExplorerRow: View {
     let badge: TypstFileTree.Badge?
     /// Where the picture is, for a picture the row can show.
     var imageURL: URL?
+    var onAction: (TypstExplorerAction) -> Void = { _ in }
     let toggle: () -> Void
 
     @State private var showsImage = false
@@ -157,6 +205,23 @@ private struct TypstExplorerRow: View {
             if let imageURL { TypstImagePreview(url: imageURL, name: node.name) }
         }
         .help(Self.tooltip(for: node))
+        .contextMenu { menu }
+    }
+
+    /// Where a new file or a paste goes for this row: inside a folder, beside a file.
+    private var folderForNew: String { node.isExpandable ? node.path : (node.path as NSString).deletingLastPathComponent }
+
+    @ViewBuilder private var menu: some View {
+        Button("New Typst File…") { onAction(.newFile(folder: folderForNew)) }
+        Button("New Folder…") { onAction(.newFolder(folder: folderForNew)) }
+        Divider()
+        Button("Rename…") { onAction(.rename(node.path)) }
+        Button("Duplicate") { onAction(.duplicate(node.path)) }
+        Button("Copy") { onAction(.copy(node.path)) }
+        Button("Paste") { onAction(.paste(folder: folderForNew)) }
+        Divider()
+        Button("Reveal in Finder") { onAction(.reveal(node.path)) }
+        Button("Move to Trash") { onAction(.trash(node.path)) }
     }
 
     static func symbol(for node: TypstFileNode) -> String {

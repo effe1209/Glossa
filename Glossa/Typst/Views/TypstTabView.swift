@@ -186,7 +186,8 @@ struct TypstTabView: View {
                                           mainFile: { if case .resolved(let path, _)? = project?.mainFile { return path } else { return nil } }(),
                                           activeFile: content.projectFiles?.active,
                                           badges: TypstExplorerView.badges(from: content.diagnostics), topInset: topInset,
-                                          onOpen: { openFile($0) })
+                                          onOpen: { openFile($0) },
+                                          onAction: { tabManager.performExplorerAction($0, in: content, tab: tabID, explorer: explorer) })
                             .frame(width: explorerWidth)
                         Divider()
                     }
