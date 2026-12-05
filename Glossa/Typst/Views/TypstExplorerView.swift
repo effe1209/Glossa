@@ -87,6 +87,8 @@ enum TypstExplorerAction: Equatable {
     case trash(String)
     /// A file or folder was dropped on a folder ("" is the root) to move there.
     case move(String, into: String)
+    /// Picture files were dropped from outside (Finder, another app) on a folder ("" is the root): copy them there.
+    case importFiles([URL], into: String)
 }
 
 /// What a row hands over when it is dragged inside the explorer: the path, marked so that nothing else that carries text is taken for it.
@@ -146,7 +148,7 @@ struct TypstExplorerView: View {
                     TypstExplorerRow(node: row.node, depth: row.depth, isExpanded: model.isExpanded(row.node.path),
                                      isMain: row.node.path == mainFile, isActive: row.node.path == activeFile,
                                      badge: badges[row.node.path], imageURL: row.node.isViewableImage ? model.root.appendingPathComponent(row.node.path) : nil,
-                                     onAction: onAction, onDrop: { drop($0, into: $1) }) {
+                                     onAction: onAction, onDrop: { drop($0, into: $1) }, onDropFiles: { dropFiles($0, into: $1) }) {
                         if row.node.isExpandable { model.toggle(row.node) } else if row.node.isEditable { onOpen(row.node.path) }
                     }
                 }
@@ -154,6 +156,7 @@ struct TypstExplorerView: View {
         }
         .background(.bar)
         .dropDestination(for: String.self) { items, _ in drop(items, into: "") }
+        .dropDestination(for: URL.self) { urls, _ in dropFiles(urls, into: "") }
         .contextMenu {
             Button("New Typst File…") { onAction(.newFile(folder: "")) }
             Button("New Folder…") { onAction(.newFolder(folder: "")) }
@@ -172,6 +175,14 @@ extension TypstExplorerView {
         for path in paths { onAction(.move(path, into: folder)) }
         return true
     }
+
+    /// Picture files dropped on `folder` from outside the explorer are copied there. Anything else is left alone.
+    func dropFiles(_ urls: [URL], into folder: String) -> Bool {
+        let pictures = TypstAssetImporter.pictures(in: urls)
+        guard !pictures.isEmpty else { return false }
+        onAction(.importFiles(pictures, into: folder))
+        return true
+    }
 }
 
 private struct TypstExplorerRow: View {
@@ -186,6 +197,8 @@ private struct TypstExplorerRow: View {
     var onAction: (TypstExplorerAction) -> Void = { _ in }
     /// Files were dropped on this row (into its folder, or beside it when it is a file).
     var onDrop: ([String], String) -> Bool = { _, _ in false }
+    /// Picture files from outside were dropped on this row.
+    var onDropFiles: ([URL], String) -> Bool = { _, _ in false }
     let toggle: () -> Void
 
     @State private var showsImage = false
@@ -229,6 +242,7 @@ private struct TypstExplorerRow: View {
         .help(Self.tooltip(for: node))
         .draggable(TypstExplorerDrag.item(for: node.path))
         .dropDestination(for: String.self) { items, _ in onDrop(items, folderForNew) }
+        .dropDestination(for: URL.self) { urls, _ in onDropFiles(urls, folderForNew) }
         .contextMenu { menu }
     }
 

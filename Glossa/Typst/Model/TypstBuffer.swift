@@ -124,6 +124,14 @@ final class TypstBuffer {
         onTextChange?(normalized)
     }
 
+    /// Gives the buffer new text, set apart from the editor's typing, so that Undo brings the old text back (and Redo this one again).
+    func replaceTextUndoably(_ newText: String, actionName: String) {
+        let old = text
+        replaceText(newText)
+        undo.manager.registerUndo(withTarget: self) { target in target.replaceTextUndoably(old, actionName: actionName) }
+        undo.manager.setActionName(actionName)
+    }
+
     private static func normalized(_ text: String) -> String {
         guard text.utf8.contains(0x0D) else { return text }
         return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")

@@ -30,6 +30,7 @@ extension TabManager {
         case .reveal(let path): NSWorkspace.shared.activateFileViewerSelecting([operations.url(for: path)])
         case .trash(let path): trash(path, operations, content, explorer)
         case .move(let path, let folder): move(path, into: folder, operations, content, explorer)
+        case .importFiles(let urls, let folder): importFiles(urls, into: folder, operations, explorer)
         }
     }
 
@@ -152,17 +153,9 @@ extension TabManager {
         let open = Set(files.order).subtracting(moved)
         let failed = update.writeClosedFiles(under: root, isOpen: { open.contains($0) })
         for change in update.files where open.contains(change.oldPath) {
-            if let buffer = files.buffer(for: change.oldPath) { Self.replace(buffer, with: change.outcome.text, actionName: "Update Paths") }
+            if let buffer = files.buffer(for: change.oldPath) { buffer.replaceTextUndoably(change.outcome.text, actionName: "Update Paths") }
         }
         if let first = failed.first { postTransientToast("Could not update the paths in “\(first)”.") }
-    }
-
-    /// Gives a buffer new text so that Undo brings the old text back (and Redo this one again).
-    private static func replace(_ buffer: TypstBuffer, with text: String, actionName: String) {
-        let old = buffer.text
-        buffer.replaceText(text)
-        buffer.undo.manager.registerUndo(withTarget: buffer) { target in replace(target, with: old, actionName: actionName) }
-        buffer.undo.manager.setActionName(actionName)
     }
 
     // MARK: Pasting
@@ -170,6 +163,11 @@ extension TabManager {
     private func paste(into folder: String, _ operations: TypstFileOperations, _ explorer: TypstExplorerModel?) {
         let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         guard !urls.isEmpty else { postTransientToast("There are no files to paste: copy a file first."); return }
+        importFiles(urls, into: folder, operations, explorer)
+    }
+
+    /// Copies files from anywhere into `folder` of the project (a paste, or a drop from Finder).
+    private func importFiles(_ urls: [URL], into folder: String, _ operations: TypstFileOperations, _ explorer: TypstExplorerModel?) {
         let result = operations.copy(urls, into: folder)
         if let first = result.made.first { explorer?.reveal(first) }
         explorer?.reload()

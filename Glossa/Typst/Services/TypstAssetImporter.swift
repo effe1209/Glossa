@@ -41,6 +41,9 @@ enum TypstAssetImporter {
 
     static func isImage(_ url: URL) -> Bool { imageExtensions.contains(url.pathExtension.lowercased()) }
 
+    /// The files among `urls` that are pictures Typst can show (what a drop on the explorer takes; the rest is left alone).
+    static func pictures(in urls: [URL]) -> [URL] { urls.filter { $0.isFileURL && isImage($0) } }
+
     // MARK: Names and paths
 
     /// `name`, or `name 2`, `name 3`… (before the extension) until `isTaken` says no.
@@ -93,6 +96,11 @@ enum TypstAssetImporter {
     /// Brings `source` into `documentDirectory/assets` and returns the path to write.
     static func importImage(_ source: URL, documentDirectory: URL, fileManager: FileManager = .default) throws -> Result {
         guard isImage(source) else { throw ImportError.notAnImage(source.lastPathComponent) }
+        return try importFile(source, documentDirectory: documentDirectory, fileManager: fileManager)
+    }
+
+    /// Brings any file `source` into `documentDirectory/assets` the same way (a data file or bibliography a document reads).
+    static func importFile(_ source: URL, documentDirectory: URL, fileManager: FileManager = .default) throws -> Result {
         let assets = documentDirectory.appendingPathComponent(folderName, isDirectory: true)
 
         // Already among the assets: used where it is.

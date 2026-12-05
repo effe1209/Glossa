@@ -52,12 +52,15 @@ struct TypstTabView: View {
     var body: some View {
         VStack(spacing: 0) {
             panes
-            TypstDiagnosticsBar(store: content.diagnostics) { item in
+            TypstDiagnosticsBar(store: content.diagnostics, onSelect: { item in
                 // A problem in another file of the project opens that file first.
                 if let file = item.file, content.projectFiles != nil, file != content.projectFiles?.active { openFile(file) }
                 guard let range = item.utf16Range else { return }
                 selection = TypstSelectionRequest(range: range, token: selection.token + 1)
-            }
+            }, onLocate: { item in
+                if let file = item.file, content.projectFiles != nil, file != content.projectFiles?.active { openFile(file) }
+                if let message = content.locateMissingFile(for: item) { tabManager.postTransientToast(message, duration: 4) }
+            })
         }
         .task { content.beginCompiling() }
         .task { openExplorerIfProject() }

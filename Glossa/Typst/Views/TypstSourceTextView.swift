@@ -434,6 +434,37 @@ final class TypstSourceTextView: NSTextView {
         super.paste(sender)
     }
 
+    // MARK: Dropping pictures
+
+    /// Whether a drag carries pictures this view takes (see `TypstPasteboardImage`) rather than leaving them to the text view,
+    /// which would type the path of each file.
+    private func carriesPictures(_ sender: NSDraggingInfo) -> Bool {
+        isEditable && pasteImage != nil && TypstPasteboardImage.content(in: sender.draggingPasteboard) != nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        carriesPictures(sender) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        carriesPictures(sender) ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        carriesPictures(sender) ? true : super.prepareForDragOperation(sender)
+    }
+
+    /// Pictures dropped on the source go in where they were dropped: the caret moves to the drop point and they are brought in
+    /// as a paste would (copied into `assets`, `#image` inserted there).
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard carriesPictures(sender), let pasteImage else { return super.performDragOperation(sender) }
+        let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+        let length = (string as NSString).length
+        setSelectedRange(NSRange(location: min(index, length), length: 0))
+        window?.makeFirstResponder(self)
+        return pasteImage(sender.draggingPasteboard)
+    }
+
     override func deleteBackward(_ sender: Any?) {
         guard canHelp, let edit = TypstAutoEdit.backspace(in: string as NSString, selection: selectedRange()) else {
             super.deleteBackward(sender)

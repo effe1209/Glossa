@@ -30,6 +30,8 @@ struct TypstDiagnosticNavigator {
 struct TypstDiagnosticsBar: View {
     let store: TypstDiagnosticsStore
     let onSelect: (TypstDiagnosticItem) -> Void
+    /// The reader chose Locate… on a problem that a file can fix.
+    var onLocate: (TypstDiagnosticItem) -> Void = { _ in }
 
     private var navigator: TypstDiagnosticNavigator { TypstDiagnosticNavigator(store: store, onSelect: onSelect) }
 
@@ -42,6 +44,11 @@ struct TypstDiagnosticsBar: View {
                         .buttonStyle(.plain)
                         .help("Show in the source")
                     Spacer(minLength: 8)
+                    if item.quickActions.contains(.locateFile), item.utf16Range != nil {
+                        Button("Locate…") { onLocate(item) }
+                            .buttonStyle(.borderless)
+                            .help("Choose the file this path should lead to")
+                    }
                     stepButton("chevron.left", label: "Previous Problem", direction: .previous)
                     stepButton("chevron.right", label: "Next Problem", direction: .next)
                 } else {
