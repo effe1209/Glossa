@@ -103,6 +103,73 @@ enum TypstAutoEdit {
 
     // MARK: Reading the text
 
+    // MARK: Tab and Shift-Tab on lines
+
+    /// The lines a selection touches: whole lines, without the last one when the selection ends exactly at its start.
+    static func touchedLines(in text: NSString, selection: NSRange) -> NSRange {
+        var end = NSMaxRange(selection)
+        if selection.length > 0, end > selection.location, end <= text.length,
+           text.lineRange(for: NSRange(location: end, length: 0)).location == end {
+            end -= 1
+        }
+        let first = text.lineRange(for: NSRange(location: selection.location, length: 0))
+        let last = text.lineRange(for: NSRange(location: min(end, text.length), length: 0))
+        return NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+    }
+
+    /// Tab on a selection that spans several lines indents each of them by one level; nil for a caret or a selection
+    /// inside one line, where Tab types as always.
+    static func indent(in text: NSString, selection: NSRange) -> Edit? {
+        let block = touchedLines(in: text, selection: selection)
+        let first = text.lineRange(for: NSRange(location: selection.location, length: 0))
+        guard NSMaxRange(first) < NSMaxRange(block) else { return nil }
+        return shifted(text: text, selection: selection, block: block, outdent: false)
+    }
+
+    /// Shift-Tab takes one level of indentation off each line the selection (or the caret) touches; nil when none has any.
+    static func outdent(in text: NSString, selection: NSRange) -> Edit? {
+        let block = touchedLines(in: text, selection: selection)
+        return shifted(text: text, selection: selection, block: block, outdent: true)
+    }
+
+    private static func shifted(text: NSString, selection: NSRange, block: NSRange, outdent: Bool) -> Edit? {
+        let original = text.substring(with: block)
+        let unit = indentUnit(for: original.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { String($0.prefix { $0 == " " || $0 == "\t" }) }.first { !$0.isEmpty } ?? "")
+        var result = ""
+        var deltas: [(start: Int, delta: Int)] = []
+        var cursor = block.location
+        let pieces = original.split(separator: "\n", omittingEmptySubsequences: false)
+        for (index, piece) in pieces.enumerated() {
+            let line = String(piece)
+            let isLast = index == pieces.count - 1
+            if isLast && line.isEmpty { break }
+            var changed = line
+            if outdent {
+                if line.hasPrefix("\t") { changed.removeFirst() }
+                else { var n = 0; while n < unit.count, changed.hasPrefix(" ") { changed.removeFirst(); n += 1 } }
+            } else if !line.allSatisfy({ $0 == "\r" }) {   // an empty (or CR-only) line stays empty
+                changed = unit + line
+            }
+            deltas.append((cursor, (changed as NSString).length - (line as NSString).length))
+            result += changed
+            if !isLast { result += "\n" }
+            cursor += (line as NSString).length + 1
+        }
+        guard result != original else { return nil }
+        func moved(_ offset: Int) -> Int {
+            var shift = 0
+            for (start, delta) in deltas where start <= offset {
+                // A position inside the removed indentation goes to the line's start.
+                shift += delta < 0 ? -min(-delta, offset - start) : delta
+            }
+            return offset + shift
+        }
+        let newStart = moved(selection.location)
+        let newEnd = selection.length == 0 ? newStart : moved(NSMaxRange(selection))
+        return Edit(range: block, text: result, selection: NSRange(location: newStart, length: max(0, newEnd - newStart)))
+    }
+
     private static func character(in text: NSString, at index: Int) -> Character? {
         guard index >= 0, index < text.length else { return nil }
         let range = text.rangeOfComposedCharacterSequence(at: index)

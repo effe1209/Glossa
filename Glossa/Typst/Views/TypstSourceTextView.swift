@@ -250,7 +250,11 @@ final class TypstSourceTextView: NSTextView {
     }
 
     override func insertBacktab(_ sender: Any?) {
-        guard var session = snippetSession else { super.insertBacktab(sender); return }
+        guard var session = snippetSession else {
+            if canHelp, let edit = TypstAutoEdit.outdent(in: string as NSString, selection: selectedRange()) { apply(edit); return }
+            super.insertBacktab(sender)
+            return
+        }
         let range = session.previous()
         snippetSession = session
         walkSnippet(.select(range))
@@ -284,7 +288,12 @@ final class TypstSourceTextView: NSTextView {
 
     override func insertTab(_ sender: Any?) {
         if completion?.accept() == true { return }
-        guard var session = snippetSession else { super.insertTab(sender); return }
+        guard var session = snippetSession else {
+            // Tab over several lines indents them all; anywhere else it types a tab.
+            if canHelp, let edit = TypstAutoEdit.indent(in: string as NSString, selection: selectedRange()) { apply(edit); return }
+            super.insertTab(sender)
+            return
+        }
         let move = session.next()
         snippetSession = session
         walkSnippet(move)

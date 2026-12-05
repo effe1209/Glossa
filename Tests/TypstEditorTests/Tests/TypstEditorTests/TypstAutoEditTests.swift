@@ -205,6 +205,25 @@ final class TypstAutoEditInViewTests: XCTestCase {
         XCTAssertEqual(rig.text, "f", "one undo removes both brackets")
     }
 
+    func testTabAndShiftTabOnASelectionIndentAndOutdentItAsOneUndoStep() {
+        let rig = Rig(text: "a\nb\nc", caret: 0)
+        rig.textView.setSelectedRange(NSRange(location: 0, length: 5))
+        rig.textView.insertTab(nil)
+        XCTAssertEqual(rig.text, "  a\n  b\n  c")
+        rig.buffer.undo.manager.undo()
+        XCTAssertEqual(rig.text, "a\nb\nc", "one undo undoes the whole indent")
+        rig.textView.setSelectedRange(NSRange(location: 0, length: 5))
+        rig.textView.insertTab(nil)
+        rig.textView.insertBacktab(nil)
+        XCTAssertEqual(rig.text, "a\nb\nc", "Shift-Tab takes the level off")
+    }
+
+    func testTabOnACaretStillTypesATab() {
+        let rig = Rig(text: "ab", caret: 1)
+        rig.textView.insertTab(nil)
+        XCTAssertEqual(rig.text, "a\tb")
+    }
+
     func testReturnIndentsAndSplitsAPair() {
         let rig = Rig(text: "  #let f() = {}", caret: 14)
         rig.textView.insertNewline(nil)
@@ -245,5 +264,71 @@ final class TypstAutoEditInViewTests: XCTestCase {
         rig.type("(")
         XCTAssertEqual((rig.textView as! TypstSourceTextView).matchSpans.map(\.range), [NSRange(location: 8, length: 2)],
                        "a pair of two characters moves it by two")
+    }
+}
+
+final class TypstAutoEditIndentTests: XCTestCase {
+    private func run(_ text: String, _ sel: NSRange, outdent: Bool = false) -> (text: String, selection: NSRange)? {
+        let ns = text as NSString
+        guard let edit = outdent ? TypstAutoEdit.outdent(in: ns, selection: sel) : TypstAutoEdit.indent(in: ns, selection: sel) else { return nil }
+        return (ns.replacingCharacters(in: edit.range, with: edit.text), edit.selection)
+    }
+
+    func testTabIndentsEveryLineOfAMultiLineSelection() {
+        let r = run("a\nb\nc", NSRange(location: 0, length: 5))
+        XCTAssertEqual(r?.text, "  a\n  b\n  c")
+        XCTAssertEqual(r?.selection, NSRange(location: 2, length: 9))
+    }
+
+    func testTabTouchesWholeLinesEvenWhenTheSelectionStartsMidLine() {
+        XCTAssertEqual(run("abc\ndef\nghi", NSRange(location: 2, length: 5))?.text, "  abc\n  def\nghi")
+    }
+
+    func testASelectionEndingAtALineStartLeavesThatLineAlone() {
+        XCTAssertEqual(run("a\nb\nc", NSRange(location: 0, length: 4))?.text, "  a\n  b\nc")
+    }
+
+    func testEmptyLinesAreNotIndented() {
+        XCTAssertEqual(run("a\n\nb", NSRange(location: 0, length: 4))?.text, "  a\n\n  b")
+    }
+
+    func testTabOnACaretOrASingleLineSelectionIsLeftToTheKey() {
+        XCTAssertNil(run("abc", NSRange(location: 1, length: 0)))
+        XCTAssertNil(run("abc def", NSRange(location: 1, length: 3)))
+        XCTAssertNil(run("abc\ndef", NSRange(location: 0, length: 4)), "one whole line, ending at the next line's start")
+    }
+
+    func testTabsAreKeptWhereTheLinesUseThem() {
+        XCTAssertEqual(run("\ta\n\tb", NSRange(location: 0, length: 5))?.text, "\t\ta\n\t\tb")
+    }
+
+    func testShiftTabTakesOneLevelOff() {
+        let r = run("    a\n  b\nc", NSRange(location: 0, length: 11), outdent: true)
+        XCTAssertEqual(r?.text, "  a\nb\nc")
+    }
+
+    func testShiftTabTakesOnlyWhatIsThere() {
+        XCTAssertEqual(run(" a\n b", NSRange(location: 0, length: 5), outdent: true)?.text, "a\nb")
+        XCTAssertEqual(run("\ta\n\t\tb", NSRange(location: 0, length: 6), outdent: true)?.text, "a\n\tb")
+    }
+
+    func testShiftTabWorksOnACaretLine() {
+        let r = run("  ab", NSRange(location: 3, length: 0), outdent: true)
+        XCTAssertEqual(r?.text, "ab")
+        XCTAssertEqual(r?.selection, NSRange(location: 1, length: 0))
+    }
+
+    func testShiftTabWithNothingToRemoveIsLeftAlone() {
+        XCTAssertNil(run("a\nb", NSRange(location: 0, length: 3), outdent: true))
+    }
+
+    func testShiftTabWithTheCaretInsideTheIndentationGoesToTheLineStart() {
+        XCTAssertEqual(run("    ab", NSRange(location: 1, length: 0), outdent: true)?.selection, NSRange(location: 0, length: 0))
+    }
+
+    func testIndentThenOutdentRestoresTheText() {
+        let text = "a\n  b\n\nc"
+        let indented = run(text, NSRange(location: 0, length: (text as NSString).length))!
+        XCTAssertEqual(run(indented.text, indented.selection, outdent: true)?.text, text)
     }
 }
