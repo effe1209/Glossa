@@ -207,6 +207,7 @@ enum ShortcutCatalog {
         // Files of a project, as tabs: ⌥⌘] and ⌥⌘[ go to the next and previous one (⇧⌘] and ⇧⌘[ stay for the app's tabs).
         ShortcutAction(id: "typstNextFile", title: "Next File", category: .typst, defaultShortcut: ShortcutModel(key: "]", option: true), scope: .typst),
         ShortcutAction(id: "typstPreviousFile", title: "Previous File", category: .typst, defaultShortcut: ShortcutModel(key: "[", option: true), scope: .typst),
+        ShortcutAction(id: "typstSplitEditor", title: "Split Editor", category: .typst, defaultShortcut: ShortcutModel(key: "\\", control: true), scope: .typst),
         ShortcutAction(id: "typstCloseFile", title: "Close File", category: .typst, defaultShortcut: ShortcutModel(key: "w", option: true), scope: .typst),
         ShortcutAction(id: "typstExportPDF", title: "Export PDF", category: .typst, defaultShortcut: ShortcutModel(key: "e", control: true), scope: .typst),
         ShortcutAction(id: "typstShowInPreview", title: "Show in Preview", category: .typst, defaultShortcut: ShortcutModel(key: "p", option: true), scope: .typst),

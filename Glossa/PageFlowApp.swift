@@ -772,6 +772,11 @@ struct GlossaApp: App {
         Button("Previous File") { typstFiles?.cycleFile(by: -1) }
             .keyboardShortcut(typstFiles == nil ? nil : ShortcutModel.current(for: "typstPreviousFile"))
             .disabled(!hasFiles)
+        Button(typstFiles?.projectFiles?.secondary == nil ? "Split Editor" : "Close Split") {
+            if let files = typstFiles?.projectFiles { if files.secondary == nil { files.splitEditor() } else { files.closeSplit() } }
+        }
+        .keyboardShortcut(typstFiles == nil ? nil : ShortcutModel.current(for: "typstSplitEditor"))
+        .disabled(typstFiles?.projectFiles.map { $0.secondary == nil && $0.order.count < 2 } ?? true)
         Button("Close File") {
             if let manager = focusedTabManager, let content = typstFiles, let active = content.projectFiles?.active { manager.closeProjectFile(active, in: content) }
         }

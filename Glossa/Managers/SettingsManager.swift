@@ -327,7 +327,7 @@ final class SettingsManager {
     /// The tab strip is the Deck: the focused tab full width, the rest as
     /// slivers. Off keeps the full-width, scrolling strip. Enabled by default
     /// (opt-out).
-    var isCompactTabsEnabled = true {
+    var isCompactTabsEnabled = false {
         didSet {
             if !isLoading {
                 defaults.set(isCompactTabsEnabled, forKey: Keys.compactTabs)
@@ -614,7 +614,7 @@ final class SettingsManager {
         isTopBarAlwaysVisible = defaults.bool(forKey: Keys.topBarAlwaysVisible)
         isFloatingToolbarAlwaysVisible = defaults.bool(forKey: Keys.floatingToolbarAlwaysVisible)
         isPageIndicatorAlwaysVisible = defaults.bool(forKey: Keys.pageIndicatorAlwaysVisible)
-        isCompactTabsEnabled = defaults.object(forKey: Keys.compactTabs) == nil ? true : defaults.bool(forKey: Keys.compactTabs)
+        isCompactTabsEnabled = defaults.object(forKey: Keys.compactTabs) == nil ? false : defaults.bool(forKey: Keys.compactTabs)
 
         // Opt-out default: only override the `true` default when a value was explicitly stored.
         if defaults.object(forKey: Keys.toolbarMagnificationEnabled) != nil {

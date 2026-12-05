@@ -61,4 +61,70 @@ final class TypstProjectFileTabsTests: XCTestCase {
         XCTAssertEqual(TypstProjectFiles.tabTitles(for: ["intro.typ", "chapters/intro.typ"]), ["intro.typ", "intro.typ · chapters"],
                        "a file at the root has no folder to add")
     }
+
+    // MARK: Split
+
+    func testSplittingPutsAnotherOpenFileInTheSecondColumn() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        XCTAssertNil(files.secondary)
+        XCTAssertTrue(files.splitEditor())
+        XCTAssertEqual(files.secondary, "a.typ", "the file after the one being edited")
+        XCTAssertTrue(files.openToSide("b.typ"))
+        XCTAssertEqual(files.secondary, "b.typ")
+        files.closeSplit()
+        XCTAssertNil(files.secondary)
+    }
+
+    func testTheActiveFileOpenedToTheSideGivesItsNeighbour() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("a.typ")
+        XCTAssertTrue(files.openToSide("a.typ"))
+        XCTAssertEqual(files.secondary, "b.typ", "never the same file in both columns")
+    }
+
+    func testThereIsNothingToSplitWithOneFileOrAFileThatIsNotOpen() throws {
+        let (files, root) = try project([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertFalse(files.splitEditor())
+        XCTAssertFalse(files.openToSide("zzz.typ"))
+        XCTAssertNil(files.secondary)
+    }
+
+    func testBringingTheSecondFileToTheFirstColumnSwapsThem() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        files.activate("a.typ")
+        XCTAssertEqual(files.active, "a.typ")
+        XCTAssertEqual(files.secondary, "main.typ")
+        files.activate("b.typ")
+        XCTAssertEqual(files.secondary, "main.typ", "another file leaves the second column alone")
+    }
+
+    func testClosingTheSecondFileEndsTheSplitAndSoDoesLeavingOneFile() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("main.typ")
+        files.openToSide("a.typ")
+        XCTAssertTrue(files.close("a.typ"))
+        XCTAssertNil(files.secondary)
+        files.openToSide("b.typ")
+        files.discard("b.typ")
+        XCTAssertNil(files.secondary)
+        XCTAssertFalse(files.splitEditor(), "one file again")
+    }
+
+    func testClosingTheFileBeingEditedNeverLeavesTheSameFileInBothColumns() throws {
+        let (files, root) = try project(["a.typ", "b.typ"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        files.activate("b.typ")
+        files.openToSide("a.typ")
+        XCTAssertTrue(files.close("b.typ"))
+        XCTAssertEqual(files.active, "a.typ", "the file before it takes over")
+        XCTAssertNil(files.secondary)
+    }
 }

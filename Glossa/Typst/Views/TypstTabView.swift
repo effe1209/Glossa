@@ -150,6 +150,22 @@ struct TypstTabView: View {
         tabManager.scheduleSessionSave()
     }
 
+    /// The split button: two columns (the file after this one on the right), or back to one.
+    private func toggleSplit() {
+        guard let files = content.projectFiles else { return }
+        if files.secondary != nil { closeSplit() } else { openToSide(files.neighbor(by: 1)) }
+    }
+
+    private func openToSide(_ path: String) {
+        guard content.projectFiles?.openToSide(path) == true else {
+            tabManager.postTransientToast("Open another file first to split the editor.")
+            return
+        }
+        if !layout.showsSource { tabManager.setTypstLayout(.split, for: tabID) }
+    }
+
+    private func closeSplit() { content.projectFiles?.closeSplit() }
+
     private func moveFile(_ path: String, to index: Int) {
         guard content.projectFiles?.move(path, to: index) == true else { return }
         tabManager.scheduleSessionSave()
@@ -172,17 +188,27 @@ struct TypstTabView: View {
         explorer != nil && tabManager.showingOutline(for: tabID) ? tabManager.typstExplorerWidth(for: tabID) : 0
     }
 
+    /// The narrowest a column of code is left by the split editor.
+    static let minColumnWidth: CGFloat = 340
+
     private var layout: TypstTabLayout { tabManager.typstLayout(for: tabID) }
 
     private var panes: some View {
         GeometryReader { proxy in
             let explorerWidth = explorerWidth
             let total = max(1, proxy.size.width - explorerWidth)
+            // Two columns of code need room: where the split would leave each under `minColumnWidth`, the preview steps aside
+            // until the reader goes back to one column.
+            let layout: TypstTabLayout = content.projectFiles?.secondary != nil && self.layout == .split
+                && (total * fraction) / 2 < Self.minColumnWidth ? .sourceOnly : self.layout
             let sourceWidth: CGFloat = switch layout {
             case .sourceOnly: total
             case .split: (total * fraction).rounded()
             case .previewOnly: 0
             }
+            // Two columns when the reader split the editor: each takes half of the source's width.
+            let secondaryBuffer: TypstBuffer? = layout.showsSource ? content.projectFiles?.secondary.flatMap { content.projectFiles?.buffer(for: $0) } : nil
+            let columnWidth = secondaryBuffer == nil ? sourceWidth : ((sourceWidth - 1) / 2).rounded(.down)
             ZStack(alignment: .leading) {
                 Color(nsColor: .textBackgroundColor).ignoresSafeArea()
                 HStack(spacing: 0) {
@@ -214,7 +240,28 @@ struct TypstTabView: View {
                             pasteImage: { [weak content] in content?.pasteImage(from: $0) ?? false }
                         )
                         .id(ObjectIdentifier(content.activeBuffer))
-                        .frame(width: sourceWidth)
+                        .frame(width: columnWidth)
+                    }
+                    if let secondaryBuffer {
+                        Divider()
+                        // A lighter editor than the first: no completions, snippets or diagnostics (those follow the file being edited).
+                        TypstSourceEditor(
+                            buffer: secondaryBuffer,
+                            text: secondaryBuffer.text,
+                            fontSize: Self.sourceFontSize,
+                            topInset: topInset + fileBarHeight,
+                            appearanceName: nil,
+                            reveal: SourceLineReveal(line: 0, token: 0),
+                            selection: TypstSelectionRequest(range: nil, token: 0),
+                            underlines: .empty,
+                            find: nil,
+                            focusToken: 0,
+                            completions: nil,
+                            snippetPort: nil,
+                            pasteImage: nil
+                        )
+                        .id(ObjectIdentifier(secondaryBuffer))
+                        .frame(width: columnWidth)
                     }
                     if layout == .split { Divider() }
                     if layout.showsPreview {
@@ -236,11 +283,19 @@ struct TypstTabView: View {
                         .allowsHitTesting(false)
                 }
                 if let files = content.projectFiles, layout.showsSource {
-                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) }, onMove: { moveFile($0, to: $1) })
-                        .frame(width: sourceWidth)
+                    TypstFileBar(files: files, onSelect: { openFile($0) }, onClose: { closeFile($0) }, onMove: { moveFile($0, to: $1) },
+                                 onToggleSplit: { toggleSplit() }, onOpenToSide: { openToSide($0) })
+                        .frame(width: columnWidth)
                         .offset(x: explorerWidth)
                         .padding(.top, topInset)
                         .frame(maxHeight: .infinity, alignment: .top)
+                    if secondaryBuffer != nil {
+                        TypstSecondaryFileBar(files: files, onSelect: { openToSide($0) }, onClose: { closeSplit() })
+                            .frame(width: columnWidth)
+                            .offset(x: explorerWidth + columnWidth + 1)
+                            .padding(.top, topInset)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
                 }
                 if layout == .split {
                     SplitDividerHandle(

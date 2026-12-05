@@ -32,6 +32,8 @@ final class TypstProjectFiles {
     private var buffers: [String: TypstBuffer]
     /// The file being edited.
     private(set) var active: String
+    /// The file in the second column, when the reader split the editor: an open file other than `active`.
+    private(set) var secondary: String?
 
     init(root: URL, main: String, mainBuffer: TypstBuffer) {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
@@ -101,9 +103,28 @@ final class TypstProjectFiles {
     func activate(_ path: String) -> Bool {
         let path = Self.normalized(path)
         guard buffers[path] != nil else { return false }
+        let previous = active
         active = path
+        // The file taken over by the first column was the second one's: they change places.
+        if secondary == path { secondary = previous == path ? nil : previous }
         return true
     }
+
+    /// Splits the editor: `path` (an open file other than the one being edited) goes in the second column.
+    @discardableResult
+    func openToSide(_ path: String) -> Bool {
+        let path = Self.normalized(path)
+        guard buffers[path] != nil, order.count > 1 else { return false }
+        secondary = path == active ? neighbor(by: 1) : path
+        return true
+    }
+
+    /// Splits the editor with a file that is already open: the one after the file being edited.
+    @discardableResult
+    func splitEditor() -> Bool { openToSide(neighbor(by: 1)) }
+
+    /// Back to one column.
+    func closeSplit() { secondary = nil }
 
     /// Closes a file. The main file stays, and so does one with unsaved changes (the caller asks the reader first and
     /// saves or `discard`s it). When the file being edited closes, the one opened before it takes over.
@@ -157,6 +178,7 @@ final class TypstProjectFiles {
         buffers[path]?.onTextChange = nil
         buffers[path] = nil
         if active == path { active = order[max(0, index - 1)] }
+        if secondary == path || secondary == active { secondary = nil }
     }
 
     private static func normalized(_ path: String) -> String {
