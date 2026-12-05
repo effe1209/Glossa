@@ -122,6 +122,37 @@ final class TypstSourceTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         drawUnderlines(in: dirtyRect)
+        drawLineNumbers(in: dirtyRect)
+    }
+
+    /// Where the numbers end, from the view's left edge: the text starts `gutterWidth` further in.
+    static let gutterNumbersTrailing: CGFloat = 36
+
+    /// The line numbers, muted, in the left margin: one per line of the text, at the first row of a wrapped line.
+    private func drawLineNumbers(in dirtyRect: NSRect) {
+        guard let layout = textLayoutManager, let content = layout.textContentManager else { return }
+        let text = string as NSString
+        let starts = TypstLineNumbers.lineStarts(in: text)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: max(10, (self.font?.pointSize ?? 13) - 2), weight: .regular)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.tertiaryLabelColor]
+        let origin = textContainerOrigin
+        // From the first fragment on screen only: walking from the top would lay the whole text out.
+        let from = layout.textLayoutFragment(for: NSPoint(x: origin.x, y: max(0, dirtyRect.minY - origin.y)))?.rangeInElement.location
+            ?? layout.documentRange.location
+        layout.enumerateTextLayoutFragments(from: from, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame
+            if frame.maxY + origin.y < dirtyRect.minY { return true }
+            if frame.minY + origin.y > dirtyRect.maxY { return false }
+            let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+            let label = String(TypstLineNumbers.number(at: offset, starts: starts)) as NSString
+            let first = fragment.textLineFragments.first
+            let lineTop = frame.minY + (first?.typographicBounds.minY ?? 0) + origin.y
+            let lineHeight = first?.typographicBounds.height ?? frame.height
+            let size = label.size(withAttributes: attributes)
+            label.draw(at: NSPoint(x: Self.gutterNumbersTrailing - size.width, y: lineTop + (lineHeight - size.height) / 2),
+                       withAttributes: attributes)
+            return true
+        }
     }
 
     private func drawUnderlines(in dirtyRect: NSRect) {

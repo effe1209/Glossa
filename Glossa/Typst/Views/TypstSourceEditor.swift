@@ -93,7 +93,8 @@ final class TypstSourceEditorController: NSObject, NSTextViewDelegate {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.isAutomaticDataDetectionEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
-        textView.textContainerInset = NSSize(width: 18, height: 12)
+        // The left margin holds the line numbers (see `TypstSourceTextView.drawLineNumbers`).
+        textView.textContainerInset = NSSize(width: 18 + TypstSourceTextView.gutterNumbersTrailing + 6, height: 12)
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.textColor = .labelColor
