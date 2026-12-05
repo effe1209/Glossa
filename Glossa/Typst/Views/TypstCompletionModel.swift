@@ -118,11 +118,11 @@ struct TypstCompletionModel: Equatable {
     // MARK: When typing asks
 
     /// Whether the character before the caret is one after which options are worth asking for: a letter,
-    /// digit or `_`/`-` of a name, or one of the characters that begin something (`#`, `.`, `(`, `,`, `:`, `$`).
+    /// digit or `_`/`-` of a name, or one of the characters that begin something (`#`, `.`, `(`, `,`, `:`, `$`, and `/` and `"` for a path).
     static func isTrigger(_ text: NSString, caret: Int) -> Bool {
         guard caret > 0, caret <= text.length,
               let scalar = Unicode.Scalar(text.character(at: caret - 1)) else { return false }
         let c = Character(scalar)
-        return c.isLetter || c.isNumber || "_-#.(,:$".contains(c)
+        return c.isLetter || c.isNumber || "_-#.(,:$/\"".contains(c)
     }
 }

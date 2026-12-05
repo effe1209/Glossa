@@ -77,8 +77,8 @@ final class TypstCompletionModelTests: XCTestCase {
 
     func testWhichCharactersAsk() {
         func trigger(_ s: String) -> Bool { TypstCompletionModel.isTrigger(s as NSString, caret: (s as NSString).length) }
-        for yes in ["#", "#he", "x.", "f(", "f(a,", "(a:", "$", "a_b", "a-b"] { XCTAssertTrue(trigger(yes), yes) }
-        for no in ["", "a ", "a\n", "a)", "\""] { XCTAssertFalse(trigger(no), no) }
+        for yes in ["#", "#he", "x.", "f(", "f(a,", "(a:", "$", "a_b", "a-b", "\"", "dir/"] { XCTAssertTrue(trigger(yes), yes) }
+        for no in ["", "a ", "a\n", "a)"] { XCTAssertFalse(trigger(no), no) }
     }
 }
 

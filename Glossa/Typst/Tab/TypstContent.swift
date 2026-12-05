@@ -479,8 +479,37 @@ extension TypstContent: TabDocument {
     /// What the source editor asks while typing; nil until compiling can be done for this tab.
     var completionProvider: TypstCompletionProvider {
         { [weak self] text, caret, explicit in
-            await self?.compilation?.completions(text: text, caret: caret, explicit: explicit)
+            // Inside the quotes of include, image and the like the options are the project's files.
+            if let paths = self?.pathCompletions(text: text, caret: caret) { return paths }
+            return await self?.compilation?.completions(text: text, caret: caret, explicit: explicit)
         }
+    }
+
+    /// The files to offer where a path is being typed: those of the project (or, for a single file, of its folder), read
+    /// from the folder of the file being edited or from the root. Nil where no path is being typed or none matches.
+    func pathCompletions(text: String, caret: Int) -> TypstCompletionResult? {
+        let root: URL
+        let directory: String
+        if let files = projectFiles {
+            root = files.root
+            directory = (files.active as NSString).deletingLastPathComponent
+        } else if let url = buffer.url {
+            root = url.deletingLastPathComponent()
+            directory = ""
+        } else {
+            return nil
+        }
+        let outcome = TypstPathCompletions.outcome(text: text, caret: caret, directory: directory) { folder in
+            let url = folder.split(separator: "/").reduce(root) { $0.appendingPathComponent(String($1)) }
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+            return names.filter { !$0.hasPrefix(".") }.map { name in
+                var isDirectory: ObjCBool = false
+                FileManager.default.fileExists(atPath: url.appendingPathComponent(name).path, isDirectory: &isDirectory)
+                return TypstPathCompletions.Entry(name: name, isFolder: isDirectory.boolValue)
+            }
+        }
+        if case .options(let result) = outcome { return result }
+        return nil
     }
 
     /// The file name without its extension, as Markdown shows it in prompts.

@@ -164,6 +164,8 @@ final class TypstCompletionCoordinator {
             textView.insertSnippet(text: insertion.text, placeholders: insertion.placeholders, replacing: insertion.range)
         }
         isApplying = false
+        // A folder of a path was chosen: go on into it.
+        if item.kind == "path", item.insertion.hasSuffix("/") { requestExplicitly() }
         return true
     }
 
